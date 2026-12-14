@@ -1,0 +1,484 @@
+defmodule SpedEfd.File do
+  @moduledoc """
+  Assembles the whole SPED Fiscal file from a document map.
+
+  The caller supplies only content registers. The block openers (`0001`,
+  `B001`, ...), closers (`0990`, `B990`, ...) and the whole of Bloco 9 are
+  produced here, so line counts and ordering are right by construction.
+
+  ## The document
+
+      %{
+        header: %{...},                  # 0000, required
+        company: %{...},                 # 0005, required
+        accountant: %{...},              # 0100, optional
+        participants: [%{...}],          # 0150
+        units: [%{...}],                 # 0190
+        items: [%{...}],                 # 0200
+        documents: [                     # C100
+          %{...c100 fields...,
+            items: [%{...}],             # C170, under their C100
+            analytics: [%{...}]}         # C190, under their C100
+        ],
+        assessments: [                   # E100
+          %{dt_ini: ..., dt_fin: ...,
+            icms: %{...}}                # E110, required under each E100
+        ],
+        indicators: %{...}               # 1010, required
+      }
+
+  Every register map uses the field names of the layout as snake_case atoms; see
+  `SpedEfd.Register`.
+
+  ## Layout selection
+
+  The layout is picked from `header.cod_ver` and must be the one valid on
+  `header.dt_fin` (see `SpedEfd.Layout` for the version table). A `COD_VER`
+  that is unsupported or does not match the period is
+  `{:unsupported_cod_ver, cod_ver}` or
+  `{:cod_ver_period_mismatch, %{cod_ver:, dt_fin:, expected:}}` on field
+  `:cod_ver` of register `0000`; nothing else is validated until the header is
+  right. There is no default `COD_VER`.
+
+  ## Blocks
+
+  Order is `0, B, C, D, E, G, H, K, 1, 9`. `IND_MOV` of the openers: block 0
+  and block 1 are always `0` (`0000` and `1010` are mandatory); block C is `0`
+  when `:documents` is not empty, block E when `:assessments` is not empty, and
+  `1` otherwise; blocks B, D, G, H and K are always emitted empty with
+  `IND_MOV = 1` (the Guia asks every taxpayer outside the Distrito Federal for
+  just `B001` and `B990`; D, G, H and K are out of scope of this version).
+
+  The counts follow the Guia: the total of block 0 includes `0000`, the total of
+  block 9 includes `9999`, and `9900` totals every register of the file
+  including `9001`, `9900`, `9990` and `9999` themselves.
+
+  ## C100 children
+
+  Following the Guia (exceptions 1 to 4): a document whose `COD_SIT` is `02`,
+  `03`, `04` or `05` takes no children, and one whose `COD_SIT` is `00`, `01`,
+  `06`, `07` or `08` takes at least one `C190`. A `C170` is optional (own NF-e
+  usually go without).
+
+  ## Errors
+
+  `{:error, errors}` lists every problem, each
+  `%{register:, field:, reason:, path:}`; `path` locates the offending map in the
+  document (`[:documents, 0, :items, 1]`).
+  """
+
+  alias SpedEfd.{Field, Layout, Register}
+
+  @document_keys ~w(header company accountant participants units items documents assessments indicators)a
+  @closer_fields %{
+    "0" => :qtd_lin_0,
+    "B" => :qtd_lin_b,
+    "C" => :qtd_lin_c,
+    "D" => :qtd_lin_d,
+    "E" => :qtd_lin_e,
+    "G" => :qtd_lin_g,
+    "H" => :qtd_lin_h,
+    "K" => :qtd_lin_k,
+    "1" => :qtd_lin_1
+  }
+  @no_children_sit ~w(02 03 04 05)
+  @with_analytics_sit ~w(00 01 06 07 08)
+
+  @type document :: %{optional(atom()) => term()}
+  @type error :: %{register: String.t() | nil, field: term(), reason: term(), path: list()}
+
+  @doc """
+  Returns the lines of the file, in order, without line endings.
+  """
+  @spec lines(document()) :: {:ok, [String.t()]} | {:error, [error()]}
+  def lines(document) when is_map(document) do
+    with {:ok, cv} <- resolve_cod_ver(document) do
+      {content, errors} = content_lines(cv, document)
+
+      case errors do
+        [] -> {:ok, assemble(cv, content)}
+        errors -> {:error, Enum.reverse(errors)}
+      end
+    end
+  end
+
+  def lines(_document),
+    do: {:error, [%{register: nil, field: nil, reason: :invalid_document, path: []}]}
+
+  @doc """
+  Renders the file as UTF-8 text with CRLF after every line, Latin-1 range only.
+  """
+  @spec render(document()) :: {:ok, String.t()} | {:error, [error()]}
+  def render(document) do
+    with {:ok, lines} <- lines(document) do
+      {:ok, Enum.map_join(lines, "", &(&1 <> "\r\n"))}
+    end
+  end
+
+  @doc """
+  Renders the file as ISO-8859-1 bytes with CRLF after every line.
+  """
+  @spec render_latin1(document()) :: {:ok, binary()} | {:error, [error()]}
+  def render_latin1(document) do
+    with {:ok, text} <- render(document) do
+      case Field.to_latin1(text) do
+        {:ok, bytes} -> {:ok, bytes}
+        {:error, reason} -> {:error, [%{register: nil, field: nil, reason: reason, path: []}]}
+      end
+    end
+  end
+
+  # -- layout selection ----------------------------------------------------------
+
+  # The layout is picked from the COD_VER of the header and must be the one valid
+  # on DT_FIN. When it cannot be decided nothing else is validated: the caller
+  # fixes the header first.
+  defp resolve_cod_ver(document) do
+    case Map.get(document, :header) do
+      header when is_map(header) -> resolve_from_header(header)
+      _ -> {:error, [header_error(nil, :required)]}
+    end
+  end
+
+  defp resolve_from_header(header) do
+    [cod_ver_spec, dt_fin_spec] = Enum.map([:cod_ver, :dt_fin], &header_spec/1)
+
+    with {:ok, cod_ver} <- header_value(header, cod_ver_spec),
+         {:ok, dt_fin} <- header_value(header, dt_fin_spec),
+         {:ok, date} <- parse_date(dt_fin),
+         :ok <- check_supported(cod_ver) do
+      check_period(cod_ver, date)
+    end
+  end
+
+  defp header_spec(name) do
+    # COD_VER and DT_FIN are defined identically in every layout.
+    "0000"
+    |> then(&Layout.fields(List.last(Layout.cod_vers()), &1))
+    |> Enum.find(&(&1.name == name))
+  end
+
+  defp header_value(header, spec) do
+    case Field.format(spec, Register.fetch(header, spec), required: true) do
+      {:ok, text} -> {:ok, text}
+      {:error, reason} -> {:error, [header_error(spec.name, reason)]}
+    end
+  end
+
+  defp parse_date(<<d::binary-size(2), m::binary-size(2), y::binary-size(4)>>) do
+    case Date.new(String.to_integer(y), String.to_integer(m), String.to_integer(d)) do
+      {:ok, date} -> {:ok, date}
+      {:error, _} -> {:error, [header_error(:dt_fin, {:invalid, :date})]}
+    end
+  end
+
+  defp check_supported(cod_ver) do
+    if Layout.supported?(cod_ver) do
+      :ok
+    else
+      {:error, [header_error(:cod_ver, {:unsupported_cod_ver, cod_ver})]}
+    end
+  end
+
+  defp check_period(cod_ver, date) do
+    case Layout.cod_ver_for(date) do
+      {:ok, ^cod_ver} ->
+        {:ok, cod_ver}
+
+      other ->
+        expected =
+          case other do
+            {:ok, valid} -> valid
+            :error -> nil
+          end
+
+        reason = {:cod_ver_period_mismatch, %{cod_ver: cod_ver, dt_fin: date, expected: expected}}
+        {:error, [header_error(:cod_ver, reason)]}
+    end
+  end
+
+  defp header_error(field, reason),
+    do: %{register: "0000", field: field, reason: reason, path: [:header]}
+
+  # -- content -----------------------------------------------------------------
+
+  # Returns `{blocks, errors}`; blocks is a list of `{block, ind_mov, pre, body}`
+  # where `pre` are the lines of the block that precede its opener (0000) and
+  # `body` the content lines, each as `{code, text}`.
+  defp content_lines(cv, document) do
+    acc = {[], unknown_key_errors(document)}
+
+    {blocks, errors} =
+      acc
+      |> block_0(cv, document)
+      |> simple_block("B", 1)
+      |> block_c(cv, document)
+      |> simple_block("D", 1)
+      |> block_e(cv, document)
+      |> simple_block("G", 1)
+      |> simple_block("H", 1)
+      |> simple_block("K", 1)
+      |> block_1(cv, document)
+
+    {Enum.reverse(blocks), errors}
+  end
+
+  defp unknown_key_errors(document) do
+    for key <- Map.keys(document), key not in @document_keys do
+      %{register: nil, field: key, reason: :unknown_key, path: []}
+    end
+  end
+
+  defp block_0({blocks, errors}, cv, document) do
+    {header, errors} =
+      emit(cv, {[], errors}, "0000", fetch_required(document, :header), [:header])
+
+    {company, errors} =
+      emit(cv, {[], errors}, "0005", fetch_required(document, :company), [:company])
+
+    {accountant, errors} =
+      optional(cv, errors, "0100", Map.get(document, :accountant), [:accountant])
+
+    {participants, errors} =
+      many(cv, errors, "0150", Map.get(document, :participants), :participants)
+
+    {units, errors} = many(cv, errors, "0190", Map.get(document, :units), :units)
+    {items, errors} = many(cv, errors, "0200", Map.get(document, :items), :items)
+
+    body = company ++ accountant ++ participants ++ units ++ items
+    {[{"0", 0, header, body} | blocks], errors}
+  end
+
+  defp block_c({blocks, errors}, cv, document) do
+    {body, errors} = documents(cv, errors, Map.get(document, :documents))
+    {[{"C", if(body == [], do: 1, else: 0), [], body} | blocks], errors}
+  end
+
+  defp block_e({blocks, errors}, cv, document) do
+    {body, errors} = assessments(cv, errors, Map.get(document, :assessments))
+    {[{"E", if(body == [], do: 1, else: 0), [], body} | blocks], errors}
+  end
+
+  defp block_1({blocks, errors}, cv, document) do
+    {body, errors} =
+      emit(cv, {[], errors}, "1010", fetch_required(document, :indicators), [:indicators])
+
+    {[{"1", 0, [], body} | blocks], errors}
+  end
+
+  defp simple_block({blocks, errors}, block, ind_mov),
+    do: {[{block, ind_mov, [], []} | blocks], errors}
+
+  defp fetch_required(document, key) do
+    case Map.get(document, key) do
+      nil -> :missing
+      value -> value
+    end
+  end
+
+  # `emit` appends `{code, line}` to the first accumulator element or records
+  # errors (newest first; `lines/1` reverses them).
+  defp emit(_cv, {lines, errors}, code, :missing, path) do
+    {lines, [%{register: code, field: nil, reason: :required, path: path} | errors]}
+  end
+
+  defp emit(cv, {lines, errors}, code, values, path) do
+    case Register.build(cv, code, values) do
+      {:ok, line} -> {lines ++ [{code, line}], errors}
+      {:error, errs} -> {lines, prepend_errors(errors, errs, path)}
+    end
+  end
+
+  defp prepend_errors(errors, errs, path) do
+    Enum.reduce(errs, errors, fn err, acc -> [Map.put(err, :path, path) | acc] end)
+  end
+
+  defp optional(_cv, errors, _code, nil, _path), do: {[], errors}
+  defp optional(cv, errors, code, values, path), do: emit(cv, {[], errors}, code, values, path)
+
+  defp many(_cv, errors, _code, nil, _key), do: {[], errors}
+
+  defp many(cv, errors, code, list, key) when is_list(list) do
+    list
+    |> Enum.with_index()
+    |> Enum.reduce({[], errors}, fn {values, index}, acc ->
+      emit(cv, acc, code, values, [key, index])
+    end)
+  end
+
+  defp many(_cv, errors, code, _other, key) do
+    {[], [%{register: code, field: key, reason: :invalid_list, path: []} | errors]}
+  end
+
+  # -- C100 with its children --------------------------------------------------
+
+  defp documents(_cv, errors, nil), do: {[], errors}
+
+  defp documents(cv, errors, list) when is_list(list) do
+    list
+    |> Enum.with_index()
+    |> Enum.reduce({[], errors}, fn {document, index}, {lines, errors} ->
+      {doc_lines, errors} = c100(cv, errors, document, [:documents, index])
+      {lines ++ doc_lines, errors}
+    end)
+  end
+
+  defp documents(_cv, errors, _other) do
+    {[], [%{register: "C100", field: :documents, reason: :invalid_list, path: []} | errors]}
+  end
+
+  defp c100(cv, errors, document, path) when is_map(document) do
+    {items, document} = pop_children(document, :items)
+    {analytics, document} = pop_children(document, :analytics)
+
+    {parent, errors} = emit(cv, {[], errors}, "C100", document, path)
+    errors = child_rules(cv, errors, document, items, analytics, path)
+
+    {c170, errors} = many_at(cv, errors, "C170", items, path ++ [:items])
+    {c190, errors} = many_at(cv, errors, "C190", analytics, path ++ [:analytics])
+    {parent ++ c170 ++ c190, errors}
+  end
+
+  defp c100(cv, errors, document, path), do: emit(cv, {[], errors}, "C100", document, path)
+
+  defp pop_children(document, key) do
+    case Map.pop(document, key) do
+      {nil, rest} -> {[], rest}
+      {value, rest} -> {value, rest}
+    end
+  end
+
+  defp many_at(cv, errors, code, list, path) when is_list(list) do
+    list
+    |> Enum.with_index()
+    |> Enum.reduce({[], errors}, fn {values, index}, acc ->
+      emit(cv, acc, code, values, path ++ [index])
+    end)
+  end
+
+  defp many_at(_cv, errors, code, _other, path) do
+    {[],
+     [
+       %{register: code, field: List.last(path), reason: :invalid_list, path: Enum.drop(path, -1)}
+       | errors
+     ]}
+  end
+
+  defp child_rules(cv, errors, document, items, analytics, path) do
+    case cod_sit(cv, document) do
+      sit when sit in @no_children_sit ->
+        if items == [] and analytics == [] do
+          errors
+        else
+          [
+            %{register: "C100", field: :cod_sit, reason: {:children_not_allowed, sit}, path: path}
+            | errors
+          ]
+        end
+
+      sit when sit in @with_analytics_sit ->
+        if is_list(analytics) and analytics != [] do
+          errors
+        else
+          [
+            %{register: "C100", field: :analytics, reason: {:required_child, "C190"}, path: path}
+            | errors
+          ]
+        end
+
+      _ ->
+        errors
+    end
+  end
+
+  defp cod_sit(cv, document) do
+    spec = Enum.find(Layout.fields(cv, "C100"), &(&1.name == :cod_sit))
+
+    case Field.format(spec, Register.fetch(document, spec), required: false) do
+      {:ok, text} -> text
+      {:error, _} -> nil
+    end
+  end
+
+  # -- E100 with its E110 ---------------------------------------------------------
+
+  defp assessments(_cv, errors, nil), do: {[], errors}
+
+  defp assessments(cv, errors, list) when is_list(list) do
+    list
+    |> Enum.with_index()
+    |> Enum.reduce({[], errors}, fn {assessment, index}, {lines, errors} ->
+      {assessment_lines, errors} = e100(cv, errors, assessment, [:assessments, index])
+      {lines ++ assessment_lines, errors}
+    end)
+  end
+
+  defp assessments(_cv, errors, _other) do
+    {[], [%{register: "E100", field: :assessments, reason: :invalid_list, path: []} | errors]}
+  end
+
+  defp e100(cv, errors, assessment, path) when is_map(assessment) do
+    {icms, assessment} = Map.pop(assessment, :icms)
+    {parent, errors} = emit(cv, {[], errors}, "E100", assessment, path)
+    {child, errors} = emit(cv, {[], errors}, "E110", icms || :missing, path ++ [:icms])
+    {parent ++ child, errors}
+  end
+
+  defp e100(cv, errors, assessment, path), do: emit(cv, {[], errors}, "E100", assessment, path)
+
+  # -- assembly --------------------------------------------------------------------
+
+  # Turns the content blocks into the final list of lines: openers, closers and
+  # Bloco 9 are computed here from what the caller supplied.
+  defp assemble(cv, blocks) do
+    body =
+      Enum.flat_map(blocks, fn {block, ind_mov, pre, content} ->
+        opener =
+          line!(cv, "#{block}001", %{
+            opener_field(cv, "#{block}001") => Integer.to_string(ind_mov)
+          })
+
+        total = length(pre) + 1 + length(content) + 1
+        closer = line!(cv, "#{block}990", %{Map.fetch!(@closer_fields, block) => total})
+        pre ++ [opener] ++ content ++ [closer]
+      end)
+
+    Enum.map(body, &elem(&1, 1)) ++ block_9(cv, body)
+  end
+
+  # The Guia names the field of B001 IND_DAD, the others IND_MOV.
+  defp opener_field(cv, code), do: cv |> Layout.fields(code) |> hd() |> Map.fetch!(:name)
+
+  defp block_9(cv, body) do
+    codes = Enum.map(body, &elem(&1, 0))
+    distinct = Enum.uniq(codes ++ ["9001", "9900", "9990", "9999"])
+    counts = Enum.frequencies(codes)
+
+    totals =
+      Map.merge(counts, %{"9001" => 1, "9900" => length(distinct), "9990" => 1, "9999" => 1})
+
+    lines_9 =
+      [line!(cv, "9001", %{ind_mov: "0"})] ++
+        for(
+          code <- distinct,
+          do: line!(cv, "9900", %{reg_blc: code, qtd_reg_blc: Map.fetch!(totals, code)})
+        )
+
+    block_9_total = length(lines_9) + 2
+    file_total = length(body) + block_9_total
+
+    all =
+      lines_9 ++
+        [
+          line!(cv, "9990", %{qtd_lin_9: block_9_total}),
+          line!(cv, "9999", %{qtd_lin: file_total})
+        ]
+
+    Enum.map(all, &elem(&1, 1))
+  end
+
+  defp line!(cv, code, values) do
+    {:ok, line} = Register.build(cv, code, values)
+    {code, line}
+  end
+end

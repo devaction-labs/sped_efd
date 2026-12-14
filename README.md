@@ -1,0 +1,113 @@
+# sped_efd
+
+Elixir library that generates the **SPED Fiscal (EFD ICMS/IPI)** text file.
+
+A pure library: no database, no Phoenix, no network. It formats what it receives. It does **not** calculate taxes:
+the `E110` values, the `C190` totals and everything else come from the caller, and are not cross-checked.
+
+> Status: 0.1.0, phase 1.
+>
+> ```elixir
+> {:sped_efd, "~> 0.1.0"}
+> ```
+
+## Layout versions
+
+The layout is picked from the `COD_VER` of register `0000` and must be the one valid on its `DT_FIN` (the period of
+the file, not the transmission date). There is no default: a `COD_VER` that does not match the period is an error
+(`{:cod_ver_period_mismatch, %{cod_ver:, dt_fin:, expected:}}`), and so is an unsupported one
+(`{:unsupported_cod_ver, cod_ver}`).
+
+| COD_VER | Period | Layout file | Guia Prático | Source of the dates |
+|---|---|---|---|---|
+| `018` | 2024 | `efd_icms_ipi_018.json` | 3.1.8 (31/10/2024) | `sped-efd` `vigencias.json`: 018 = layout 1.17, from 01/01/2024 |
+| `019` | 2025 | `efd_icms_ipi_018.json` (same data) | 3.1.8 | **Inferred**: one layout per year since 002, 018 starts 2024, 020 starts 2026. No source file states it. Phase 1 registers are identical to 018 (the 2025 changes of the Guia touch only D700/D750) |
+| `020` | 2026 | `efd_icms_ipi_020.json` | 3.2.4 (30/07/2026) | NT 2025.001, Ato COTEPE/ICMS 79/2025 |
+
+**`COD_VER` 021 (2027, NT 2026.001) is not supported** and `DT_FIN` in 2027 is rejected, until its Guia Prático is
+published. Versions up to 017 are not supported either. The Guia Prático has no table of versions (that is item 3.1.1
+of the Nota Técnica), so the dates above are the library's own table, in `SpedEfd.Layout`.
+
+Field names and order come from [nfephp-org/sped-efd](https://github.com/nfephp-org/sped-efd) (layout 018). Types,
+sizes, decimals, fixed-size flags, mandatory flags, hierarchy level and occurrence come from the Guia Prático, because the
+source does not carry sizes and its mandatory flags are unreliable (for `C100` nearly all of them are `false`). Each
+file records its provenance; `SpedEfd.layout_version/1` returns it.
+
+Guia 3.1.8 against 3.2.4 for the phase 1 registers: no change in fields, order, size, decimals, mandatory flags or the
+`C100` exceptions 1 to 4, except that from the 2026 layout the type of `CNPJ` (`0000`, `0100`, `0150`) and of
+`CHV_NFE` (`C100`) is `C`, not `N`, because the CNPJ becomes alphanumeric. Layout 020 reflects that: those fields are
+accepted as 14 (`CNPJ`) and 44 (`CHV_NFE`) character texts. `COD_SIT` 09 and 10 and `C100` exception 12 start in 2027
+and are not in any supported layout.
+
+## Usage
+
+```elixir
+document = %{
+  header: %{cod_ver: "020", cod_fin: 0, dt_ini: ~D[2026-01-01], dt_fin: ~D[2026-01-31],
+            nome: "ACME COMERCIO LTDA", cnpj: "11222333000181", uf: "SP", ie: "110042490114",
+            cod_mun: 3_550_308, ind_perfil: "B", ind_ativ: 1},
+  company: %{fantasia: "ACME", cep: "01310100", end: "Avenida Paulista", bairro: "Bela Vista"},
+  participants: [%{cod_part: "CLI001", nome: "CLIENTE", cod_pais: 1058, end: "Rua A"}],
+  units: [%{unid: "UN", descr: "Unidade"}],
+  items: [%{cod_item: "P1", descr_item: "Parafuso", unid_inv: "UN", tipo_item: "00"}],
+  documents: [
+    %{ind_oper: "1", ind_emit: "0", cod_mod: "55", cod_sit: "00", num_doc: 1234, ...,
+      items: [%{num_item: 1, cod_item: "P1", ...}],          # C170
+      analytics: [%{cst_icms: "000", cfop: "5102", ...}]}    # C190
+  ],
+  assessments: [%{dt_ini: ~D[2026-01-01], dt_fin: ~D[2026-01-31], icms: %{...}}],  # E100 + E110
+  indicators: %{ind_exp: "N", ...}                                                  # 1010
+}
+
+{:ok, bytes} = SpedEfd.build(document)              # ISO-8859-1, CRLF
+{:ok, text} = SpedEfd.build(document, encoding: :utf8)
+{:error, [%{register: "C170", field: :cfop, reason: {:wrong_length, 4}, path: [:documents, 0, :items, 0]}]}
+```
+
+`test/sped_efd/file_test.exs` builds a complete file and compares it to the hand-written
+`test/fixtures/efd_golden.txt`.
+
+### What the caller supplies, what the library generates
+
+The caller gives content registers only: `0000`, `0005`, `0100`, `0150`, `0190`, `0200`, `C100` (with its `C170` and
+`C190` nested under it), `E100` (with its `E110`) and `1010`. The library generates every `X001` and `X990`, and Bloco
+9 (`9001`, one `9900` per register type including `9001`, `9900`, `9990` and `9999`, `9990`, `9999`).
+
+Block order is `0, B, C, D, E, G, H, K, 1, 9`. Block 0 and block 1 are always `IND_MOV = 0`; C and E are `0` only when
+they have content. B, D, G, H and K are always emitted empty (`IND_MOV = 1`). The Guia asks every taxpayer outside the
+Distrito Federal for just `B001` and `B990`; Bloco B content (ISS, DF only) is out of scope. Counts follow the Guia:
+`0990` includes `0000`; `9990` includes `9999`.
+
+### Value formatting (`SpedEfd.Field`)
+
+- `|` at the start and end of every line; empty optional fields are nothing between pipes.
+- Decimals with a comma and the exact number of decimals of the field (`1234,50`), no thousands separator, no sign.
+  `Decimal`, integers and numeric strings are accepted, floats never. More decimals than the field allows is an error:
+  nothing is rounded.
+- Dates are `ddmmyyyy` (`Date` or an eight digit string).
+- Integer fields of fixed size are zero-padded when given as integers (`cod_sit: 0` is `00`); strings are kept as they
+  are, so `"020"` and `"0001"` survive.
+- Text: `|` and control characters (tabs and line breaks too) become spaces, ends are trimmed, 255 characters by default.
+- Encoding is ISO-8859-1. Latin-1 characters pass; typographic dashes, quotes and the ellipsis become ASCII; letters
+  with other marks lose the mark (`ō` is `o`); anything else (`€`, CJK, emoji) is rejected with
+  `{:unsupported_char, codepoint}`.
+
+### C100 rules
+
+From the exceptions in the Guia: a document with `COD_SIT` 02, 03, 04 or 05 takes no children and only the short list of
+fields; 00 and 01 require `COD_PART`, `DT_DOC`, `VL_DOC`, `IND_PGTO` and `IND_FRT` and at least one `C190`; 06, 07 and
+08 require `COD_PART` and `DT_DOC` and a `C190`. `C170` is optional.
+
+## Not in this version
+
+Blocks D, G, H and K content, B content, E200/E300 and other E registers, `0002`, `0015`, `0175`, `0205` and the other
+child registers of block 0, C registers other than `C100`/`C170`/`C190`, EFD-Contribuições, referential checks between
+registers (does the `COD_PART` of a `C100` exist in `0150`?), tax calculation, signing and transmission.
+
+## Development
+
+```
+mix precommit   # compile --warnings-as-errors, format check, credo --strict, test
+```
+
+License: Apache-2.0.
