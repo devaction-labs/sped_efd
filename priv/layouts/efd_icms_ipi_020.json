@@ -6,7 +6,7 @@
   "version": "3.2.4",
   "updated": "2026-07-30"
  },
- "provenance": "Derived from the 018 file after diffing every phase 1 register between Guia Pratico 3.1.8 and 3.2.4 (fields, order, type, size, decimals, mandatory flags): the only change is the type of CNPJ (0000, 0100, 0150) and CHV_NFE (C100) from N to C from the 2026 layout on (alphanumeric CNPJ), applied here. COD_SIT 09 and 10 and C100 exception 12 apply from 2027 and are not part of this layout. The layout version number (1.x) of 020 is not stated in the sources and is left null. D100, D101 and D190 added from the Guia 3.2.4 tables; against 3.1.8 the only differences are the type of CHV_CTE and CHV_CTE_REF (D100), N to C, and the text of D100 COD_MUN_DEST (9999998 not allowed from 2027, a rule the library does not check); D190 is identical.",
+ "provenance": "Derived from the 018 file after diffing every phase 1 register between Guia Pratico 3.1.8 and 3.2.4 (fields, order, type, size, decimals, mandatory flags): the only change is the type of CNPJ (0000, 0100, 0150) and CHV_NFE (C100) from N to C from the 2026 layout on (alphanumeric CNPJ), applied here. COD_SIT 09 and 10 and C100 exception 12 apply from 2027 and are not part of this layout. The layout version number (1.x) of 020 is not stated in the sources and is left null. D100, D101 and D190 added from the Guia 3.2.4 tables; against 3.1.8 the only differences are the type of CHV_CTE and CHV_CTE_REF (D100), N to C, and the text of D100 COD_MUN_DEST (9999998 not allowed from 2027, a rule the library does not check); D190 is identical. E200, E210, E220, E300, E310 and E316 added from the Guia 3.2.4 tables; against 3.1.8 the structure is identical for these six registers (only text changes: COD_SIT 10 in the validation prose). E220 IND_BENEFICIO (field 05) belongs to the 2027 layout (Guia 3.2.4, subsection 16) and is therefore NOT in this layout. E230, E240, E250, E311, E312 and E313 are not covered.",
  "block_order": [
   "0",
   "B",
@@ -1892,6 +1892,478 @@
      "size": null,
      "decimals": 2,
      "fixed": false,
+     "required": true
+    }
+   ]
+  },
+  "E200": {
+   "block": "E",
+   "level": 2,
+   "parent": "E001",
+   "occurrence": "1:N",
+   "fields": [
+    {
+     "name": "uf",
+     "type": "string",
+     "size": 2,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "dt_ini",
+     "type": "date",
+     "size": 8,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "dt_fin",
+     "type": "date",
+     "size": 8,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    }
+   ]
+  },
+  "E210": {
+   "block": "E",
+   "level": 3,
+   "parent": "E200",
+   "occurrence": "1:1",
+   "fields": [
+    {
+     "name": "ind_mov_st",
+     "type": "string",
+     "size": 1,
+     "decimals": null,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_sld_cred_ant_st",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_devol_st",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_ressarc_st",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_out_cred_st",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_aj_creditos_st",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_retencao_st",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_out_deb_st",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_aj_debitos_st",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_sld_dev_ant_st",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_deducoes_st",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_icms_recol_st",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_sld_cred_st_transportar",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "deb_esp_st",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    }
+   ]
+  },
+  "E220": {
+   "block": "E",
+   "level": 4,
+   "parent": "E210",
+   "occurrence": "1:N",
+   "fields": [
+    {
+     "name": "cod_aj_apur",
+     "type": "string",
+     "size": 8,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "descr_compl_aj",
+     "type": "string",
+     "size": null,
+     "decimals": null,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "vl_aj_apur",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    }
+   ]
+  },
+  "E300": {
+   "block": "E",
+   "level": 2,
+   "parent": "E001",
+   "occurrence": "1:N",
+   "fields": [
+    {
+     "name": "uf",
+     "type": "string",
+     "size": 2,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "dt_ini",
+     "type": "date",
+     "size": 8,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "dt_fin",
+     "type": "date",
+     "size": 8,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    }
+   ]
+  },
+  "E310": {
+   "block": "E",
+   "level": 3,
+   "parent": "E300",
+   "occurrence": "1:1",
+   "fields": [
+    {
+     "name": "ind_mov_fcp_difal",
+     "type": "string",
+     "size": 1,
+     "decimals": null,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_sld_cred_ant_difal",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_tot_debitos_difal",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_out_deb_difal",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_tot_creditos_difal",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_out_cred_difal",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_sld_dev_ant_difal",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_deducoes_difal",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_recol_difal",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_sld_cred_transportar_difal",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "deb_esp_difal",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_sld_cred_ant_fcp",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_tot_deb_fcp",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_out_deb_fcp",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_tot_cred_fcp",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_out_cred_fcp",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_sld_dev_ant_fcp",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_deducoes_fcp",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_recol_fcp",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_sld_cred_transportar_fcp",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "deb_esp_fcp",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    }
+   ]
+  },
+  "E316": {
+   "block": "E",
+   "level": 4,
+   "parent": "E310",
+   "occurrence": "1:N",
+   "fields": [
+    {
+     "name": "cod_or",
+     "type": "string",
+     "size": 3,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "vl_or",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "dt_vcto",
+     "type": "date",
+     "size": 8,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "cod_rec",
+     "type": "string",
+     "size": null,
+     "decimals": null,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "num_proc",
+     "type": "string",
+     "size": 60,
+     "decimals": null,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "ind_proc",
+     "type": "string",
+     "size": 1,
+     "decimals": null,
+     "fixed": true,
+     "required": false
+    },
+    {
+     "name": "proc",
+     "type": "string",
+     "size": null,
+     "decimals": null,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "txt_compl",
+     "type": "string",
+     "size": null,
+     "decimals": null,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "mes_ref",
+     "type": "integer",
+     "size": 6,
+     "decimals": null,
+     "fixed": true,
      "required": true
     }
    ]

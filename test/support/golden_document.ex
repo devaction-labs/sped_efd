@@ -189,6 +189,75 @@ defmodule SpedEfd.GoldenDocument do
           }
         }
       ],
+      st_assessments: [
+        %{
+          uf: "RJ",
+          dt_ini: ~D[2026-01-01],
+          dt_fin: ~D[2026-01-31],
+          icms_st: %{
+            ind_mov_st: "1",
+            vl_sld_cred_ant_st: 0,
+            vl_devol_st: 0,
+            vl_ressarc_st: 0,
+            vl_out_cred_st: 0,
+            vl_aj_creditos_st: 0,
+            vl_retencao_st: Decimal.new("100.00"),
+            vl_out_deb_st: Decimal.new("20.00"),
+            vl_aj_debitos_st: 0,
+            vl_sld_dev_ant_st: Decimal.new("120.00"),
+            vl_deducoes_st: 0,
+            vl_icms_recol_st: Decimal.new("120.00"),
+            vl_sld_cred_st_transportar: 0,
+            deb_esp_st: 0,
+            adjustments: [
+              %{
+                cod_aj_apur: "RJ100001",
+                descr_compl_aj: "Outros debitos ST",
+                vl_aj_apur: Decimal.new("20.00")
+              }
+            ]
+          }
+        }
+      ],
+      difal_assessments: [
+        %{
+          uf: "RJ",
+          dt_ini: ~D[2026-01-01],
+          dt_fin: ~D[2026-01-31],
+          difal: %{
+            ind_mov_fcp_difal: "1",
+            vl_sld_cred_ant_difal: 0,
+            vl_tot_debitos_difal: Decimal.new("40.00"),
+            vl_out_deb_difal: 0,
+            vl_tot_creditos_difal: 0,
+            vl_out_cred_difal: 0,
+            vl_sld_dev_ant_difal: Decimal.new("40.00"),
+            vl_deducoes_difal: 0,
+            vl_recol_difal: Decimal.new("40.00"),
+            vl_sld_cred_transportar_difal: 0,
+            deb_esp_difal: 0,
+            vl_sld_cred_ant_fcp: 0,
+            vl_tot_deb_fcp: Decimal.new("10.00"),
+            vl_out_deb_fcp: 0,
+            vl_tot_cred_fcp: 0,
+            vl_out_cred_fcp: 0,
+            vl_sld_dev_ant_fcp: Decimal.new("10.00"),
+            vl_deducoes_fcp: 0,
+            vl_recol_fcp: Decimal.new("10.00"),
+            vl_sld_cred_transportar_fcp: 0,
+            deb_esp_fcp: 0,
+            obligations: [
+              %{
+                cod_or: "006",
+                vl_or: Decimal.new("50.00"),
+                dt_vcto: ~D[2026-02-10],
+                cod_rec: "100129",
+                mes_ref: "012026"
+              }
+            ]
+          }
+        }
+      ],
       indicators:
         Map.new(
           ~w(ind_exp ind_ccrf ind_comb ind_usina ind_va ind_ee ind_cart ind_form ind_aer

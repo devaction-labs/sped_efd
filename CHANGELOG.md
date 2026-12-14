@@ -10,6 +10,14 @@
   `CHV_CTE` and `CHV_CTE_REF` are alphanumeric-capable in 020. Block D `IND_MOV` is `0` when it has content; Bloco 9
   counts include the new registers. `D500`/`D590`, `D700`/`D750` and the other D registers are not covered.
 
+- ICMS-ST and DIFAL/FCP apuração in Bloco E: `E200`, `E210`, `E220` and `E300`, `E310`, `E316` in layouts 018/019 (Guia
+  Prático 3.1.8) and 020 (Guia 3.2.4). Document keys `:st_assessments` (each `E200` with `:icms_st` = `E210`, which has
+  an optional `:adjustments` list of `E220`) and `:difal_assessments` (each `E300` with `:difal` = `E310`, which has
+  `:obligations`, a list of `E316`). Order in the block: `E100` group, `E200` group, `E300` group. Encoded: `E210`/`E310`
+  required under their parent; `E316` required when the `E310` has an amount due; `E200`/`E300` dates inside the period of
+  `0000`. Same structure in 3.1.8 and 3.2.4 (`E220` `IND_BENEFICIO` starts in 2027). Amounts are not cross-checked.
+  `E230`..`E250` and `E311`..`E313` are not covered.
+
 ## 0.1.0
 
 ### Added

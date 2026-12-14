@@ -29,6 +29,16 @@ defmodule SpedEfd.File do
           %{dt_ini: ..., dt_fin: ...,
             icms: %{...}}                # E110, required under each E100
         ],
+        st_assessments: [                # E200 (ICMS-ST), one per UF where ST applies
+          %{uf: ..., dt_ini: ..., dt_fin: ...,
+            icms_st: %{...,              # E210, required under each E200
+              adjustments: [%{...}]}}    # E220, optional, under the E210
+        ],
+        difal_assessments: [             # E300 (FCP and DIFAL, EC 87/15), one per UF
+          %{uf: ..., dt_ini: ..., dt_fin: ...,
+            difal: %{...,                # E310, required under each E300
+              obligations: [%{...}]}}    # E316, under the E310
+        ],
         indicators: %{...}               # 1010, required
       }
 
@@ -49,7 +59,8 @@ defmodule SpedEfd.File do
 
   Order is `0, B, C, D, E, G, H, K, 1, 9`. `IND_MOV` of the openers: block 0
   and block 1 are always `0` (`0000` and `1010` are mandatory); block C is `0`
-  when `:documents` is not empty, block E when `:assessments` is not empty, and
+  when `:documents` is not empty, block E when any of `:assessments`,
+  `:st_assessments` or `:difal_assessments` produces a register, and
   `1` otherwise; block D is `0` when `:transport_documents` is not empty and `1`
   otherwise; blocks B, G, H and K are always emitted empty with `IND_MOV = 1`
   (the Guia asks every taxpayer outside the Distrito Federal for just `B001` and
@@ -76,6 +87,27 @@ defmodule SpedEfd.File do
   check the interstate condition of the Guia (it depends on `COD_MUN_ORIG` and
   `COD_MUN_DEST`). Lines come out as `D100`, `D101`, `D190`.
 
+  ## E200 and E300 groups
+
+  Bloco E carries the `E100` group, then the `E200` group, then the `E300`
+  group, each in the order of its list. `E210` and `E310` are required under their
+  parent (`:icms_st`, `:difal`); the keys `:adjustments` (`E220`) and
+  `:obligations` (`E316`) live inside those maps, mirroring how `E110` sits in
+  `E100`. `E230`, `E240`, `E250`, `E311`, `E312` and `E313` are not covered.
+
+  Rules encoded: the dates of `E200` and `E300` must lie inside the period of
+  `0000` (`{:outside_period, %{from:, to:}}`) and `DT_INI` may not be after
+  `DT_FIN` (`:before_dt_ini`); an `E310` whose `VL_RECOL_DIFAL + DEB_ESP_DIFAL +
+  VL_RECOL_FCP + DEB_ESP_FCP` is greater than zero requires at least one `E316`
+  (`{:required_child, "E316"}`).
+
+  Not encoded: that the periods of a UF are contiguous and do not overlap; that the
+  `E200`/`E300` is present when the documents call for it; that the `VL_OR` of the
+  `E316` add up to the `E310` amounts; every arithmetic or origin rule of `E210`
+  and `E310` (balances, totals from `C190`, `C101`/`D101`, `E220`); the `UF`
+  table; the pairing of `NUM_PROC` with `IND_PROC` and `PROC` in `E316`. The
+  caller supplies the totals and they are not cross-checked.
+
   ## Errors
 
   `{:error, errors}` lists every problem, each
@@ -85,7 +117,7 @@ defmodule SpedEfd.File do
 
   alias SpedEfd.{Field, Layout, Register}
 
-  @document_keys ~w(header company accountant participants units items documents transport_documents assessments indicators)a
+  @document_keys ~w(header company accountant participants units items documents transport_documents assessments st_assessments difal_assessments indicators)a
   @closer_fields %{
     "0" => :qtd_lin_0,
     "B" => :qtd_lin_b,
@@ -276,7 +308,23 @@ defmodule SpedEfd.File do
   end
 
   defp block_e({blocks, errors}, cv, document) do
-    {body, errors} = assessments(cv, errors, Map.get(document, :assessments))
+    {e100, errors} = assessments(cv, errors, Map.get(document, :assessments))
+    header = Map.get(document, :header)
+
+    {e200, errors} =
+      group(cv, errors, Map.get(document, :st_assessments), :st_assessments, &e200/5, header)
+
+    {e300, errors} =
+      group(
+        cv,
+        errors,
+        Map.get(document, :difal_assessments),
+        :difal_assessments,
+        &e300/5,
+        header
+      )
+
+    body = e100 ++ e200 ++ e300
     {[{"E", if(body == [], do: 1, else: 0), [], body} | blocks], errors}
   end
 
@@ -505,6 +553,147 @@ defmodule SpedEfd.File do
   end
 
   defp e100(cv, errors, assessment, path), do: emit(cv, {[], errors}, "E100", assessment, path)
+
+  # -- E200 with its E210 and E220 ------------------------------------------------
+
+  defp group(_cv, errors, nil, _key, _fun, _header), do: {[], errors}
+
+  defp group(cv, errors, list, key, fun, header) when is_list(list) do
+    list
+    |> Enum.with_index()
+    |> Enum.reduce({[], errors}, fn {item, index}, {lines, errors} ->
+      {item_lines, errors} = fun.(cv, errors, item, [key, index], header)
+      {lines ++ item_lines, errors}
+    end)
+  end
+
+  defp group(_cv, errors, _other, key, _fun, _header) do
+    code = if key == :st_assessments, do: "E200", else: "E300"
+    {[], [%{register: code, field: key, reason: :invalid_list, path: []} | errors]}
+  end
+
+  defp e200(cv, errors, st, path, header) when is_map(st) do
+    {icms_st, st} = Map.pop(st, :icms_st)
+    {adjustments, icms_st} = pop_if_map(icms_st, :adjustments)
+
+    {parent, errors} = emit(cv, {[], errors}, "E200", st, path)
+    errors = period_errors(cv, errors, "E200", st, header, path)
+    {e210, errors} = emit(cv, {[], errors}, "E210", icms_st || :missing, path ++ [:icms_st])
+
+    {e220, errors} =
+      many_at(cv, errors, "E220", adjustments || [], path ++ [:icms_st, :adjustments])
+
+    {parent ++ e210 ++ e220, errors}
+  end
+
+  defp e200(cv, errors, st, path, _header), do: emit(cv, {[], errors}, "E200", st, path)
+
+  # -- E300 with its E310 and E316 -------------------------------------------------
+
+  defp e300(cv, errors, difal_assessment, path, header) when is_map(difal_assessment) do
+    {difal, difal_assessment} = Map.pop(difal_assessment, :difal)
+    {obligations, difal} = pop_if_map(difal, :obligations)
+
+    {parent, errors} = emit(cv, {[], errors}, "E300", difal_assessment, path)
+    errors = period_errors(cv, errors, "E300", difal_assessment, header, path)
+    {e310, errors} = emit(cv, {[], errors}, "E310", difal || :missing, path ++ [:difal])
+    errors = obligation_rules(cv, errors, difal, obligations, path ++ [:difal])
+
+    {e316, errors} =
+      many_at(cv, errors, "E316", obligations || [], path ++ [:difal, :obligations])
+
+    {parent ++ e310 ++ e316, errors}
+  end
+
+  defp e300(cv, errors, difal_assessment, path, _header),
+    do: emit(cv, {[], errors}, "E300", difal_assessment, path)
+
+  # Pops `key` out of `map` when it is a map; `{nil, map}` for `nil`, and
+  # `{nil, other}` for anything else (the register build then reports it).
+  defp pop_if_map(map, key) when is_map(map) do
+    case Map.pop(map, key) do
+      {nil, rest} -> {nil, rest}
+      {value, rest} -> {value, rest}
+    end
+  end
+
+  defp pop_if_map(other, _key), do: {nil, other}
+
+  # The Guia: the E316 amounts add up to VL_RECOL_DIFAL + DEB_ESP_DIFAL +
+  # VL_RECOL_FCP + DEB_ESP_FCP, so an amount due needs at least one E316. The sum
+  # itself is not compared, only whether there is something to pay.
+  @amount_due_fields ~w(vl_recol_difal deb_esp_difal vl_recol_fcp deb_esp_fcp)a
+
+  defp obligation_rules(cv, errors, difal, obligations, path) when is_map(difal) do
+    if amount_due?(cv, difal) and obligations in [nil, []] do
+      [
+        %{register: "E310", field: :obligations, reason: {:required_child, "E316"}, path: path}
+        | errors
+      ]
+    else
+      errors
+    end
+  end
+
+  defp obligation_rules(_cv, errors, _difal, _obligations, _path), do: errors
+
+  defp amount_due?(cv, difal) do
+    specs = Layout.fields(cv, "E310")
+
+    @amount_due_fields
+    |> Enum.map(fn name ->
+      spec = Enum.find(specs, &(&1.name == name))
+
+      case Field.format(spec, Register.fetch(difal, spec), required: false) do
+        {:ok, ""} -> Decimal.new(0)
+        {:ok, text} -> text |> String.replace(",", ".") |> Decimal.new()
+        {:error, _} -> Decimal.new(0)
+      end
+    end)
+    |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
+    |> Decimal.gt?(0)
+  end
+
+  # E200 and E300 periods must lie inside the period of 0000, and the start may
+  # not be after the end. Unreadable dates are left to the register build.
+  defp period_errors(cv, errors, code, values, header, path) when is_map(header) do
+    with %Date{} = from <- date_of(cv, "0000", header, :dt_ini),
+         %Date{} = to <- date_of(cv, "0000", header, :dt_fin) do
+      dt_ini = date_of(cv, code, values, :dt_ini)
+      dt_fin = date_of(cv, code, values, :dt_fin)
+      reason = {:outside_period, %{from: from, to: to}}
+
+      outside =
+        for {field, date} <- [dt_ini: dt_ini, dt_fin: dt_fin],
+            match?(%Date{}, date),
+            Date.compare(date, from) == :lt or Date.compare(date, to) == :gt,
+            do: %{register: code, field: field, reason: reason, path: path}
+
+      inverted =
+        if match?(%Date{}, dt_ini) and match?(%Date{}, dt_fin) and
+             Date.compare(dt_ini, dt_fin) == :gt,
+           do: [%{register: code, field: :dt_fin, reason: :before_dt_ini, path: path}],
+           else: []
+
+      Enum.reverse(outside ++ inverted, errors)
+    else
+      _ -> errors
+    end
+  end
+
+  defp period_errors(_cv, errors, _code, _values, _header, _path), do: errors
+
+  defp date_of(cv, code, values, name) do
+    spec = Enum.find(Layout.fields(cv, code), &(&1.name == name))
+
+    with {:ok, <<_::binary-size(8)>> = text} <-
+           Field.format(spec, Register.fetch(values, spec), required: false),
+         {:ok, date} <- parse_date(text) do
+      date
+    else
+      _ -> nil
+    end
+  end
 
   # -- assembly --------------------------------------------------------------------
 

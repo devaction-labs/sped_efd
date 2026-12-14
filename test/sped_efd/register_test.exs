@@ -191,6 +191,178 @@ defmodule SpedEfd.RegisterTest do
     end
   end
 
+  describe "E200 group (ICMS-ST)" do
+    @e210 ~w(vl_sld_cred_ant_st vl_devol_st vl_ressarc_st vl_out_cred_st vl_aj_creditos_st vl_retencao_st
+             vl_out_deb_st vl_aj_debitos_st vl_sld_dev_ant_st vl_deducoes_st vl_icms_recol_st
+             vl_sld_cred_st_transportar deb_esp_st)a
+
+    test "E200 builds, UF has exactly two characters, dates are ddmmyyyy" do
+      values = %{uf: "RJ", dt_ini: ~D[2026-01-01], dt_fin: "31012026"}
+      assert {:ok, "|E200|RJ|01012026|31012026|"} = build("E200", values)
+
+      assert [%{field: :uf, reason: {:wrong_length, 2}}] =
+               "E200" |> build(%{values | uf: "R"}) |> errors()
+
+      errs = "E200" |> build(%{}) |> errors()
+      assert Enum.sort(Enum.map(errs, & &1.field)) == [:dt_fin, :dt_ini, :uf]
+      assert Enum.all?(errs, &(&1.reason == :required))
+    end
+
+    test "E210 has 14 fields, all mandatory, with two decimals" do
+      values = Map.new(@e210, &{&1, 0})
+      values = Map.put(values, :ind_mov_st, "0")
+
+      assert {:ok, "|E210|0|0,00|0,00|0,00|0,00|0,00|0,00|0,00|0,00|0,00|0,00|0,00|0,00|0,00|"} =
+               build("E210", values)
+
+      errs = "E210" |> build(%{}) |> errors()
+      assert Enum.sort(Enum.map(errs, & &1.field)) == Enum.sort([:ind_mov_st | @e210])
+
+      assert {:ok, line} = build("E210", %{values | vl_retencao_st: Decimal.new("12.5")})
+      assert line =~ "|12,50|"
+
+      assert [%{field: :vl_devol_st, reason: {:too_many_decimals, 2}}] =
+               "E210" |> build(%{values | vl_devol_st: Decimal.new("1.005")}) |> errors()
+
+      assert [%{field: :vl_ressarc_st, reason: :negative}] =
+               "E210" |> build(%{values | vl_ressarc_st: -1}) |> errors()
+
+      assert [%{field: :ind_mov_st, reason: {:too_long, 1}}] =
+               "E210" |> build(%{values | ind_mov_st: "10"}) |> errors()
+    end
+
+    test "E220: code of 8 characters, description optional, value required" do
+      assert {:ok, "|E220|RJ100001||20,00|"} =
+               build("E220", %{cod_aj_apur: "RJ100001", vl_aj_apur: 20})
+
+      assert {:ok, "|E220|RJ100001|Generico|20,00|"} =
+               build("E220", %{
+                 cod_aj_apur: "RJ100001",
+                 descr_compl_aj: "Generico",
+                 vl_aj_apur: 20
+               })
+
+      assert [%{field: :cod_aj_apur, reason: {:wrong_length, 8}}] =
+               "E220" |> build(%{cod_aj_apur: "RJ1", vl_aj_apur: 20}) |> errors()
+
+      errs = "E220" |> build(%{}) |> errors()
+      assert Enum.sort(Enum.map(errs, & &1.field)) == [:cod_aj_apur, :vl_aj_apur]
+    end
+
+    test "E220 has no IND_BENEFICIO in 2026 (it starts in 2027)" do
+      values = %{cod_aj_apur: "RJ100001", vl_aj_apur: 20, ind_beneficio: 0}
+
+      for cod_ver <- ["018", "019", "020"] do
+        assert [%{field: :ind_beneficio, reason: :unknown_field}] =
+                 "E220" |> build(values, cod_ver) |> errors()
+      end
+    end
+
+    test "the group is identical in 018, 019 and 020" do
+      values = %{cod_aj_apur: "RJ100001", vl_aj_apur: 20}
+      assert build("E220", values, "018") == build("E220", values, "020")
+      assert build("E220", values, "019") == build("E220", values, "020")
+    end
+  end
+
+  describe "E300 group (FCP and DIFAL)" do
+    @e310 ~w(vl_sld_cred_ant_difal vl_tot_debitos_difal vl_out_deb_difal vl_tot_creditos_difal
+             vl_out_cred_difal vl_sld_dev_ant_difal vl_deducoes_difal vl_recol_difal
+             vl_sld_cred_transportar_difal deb_esp_difal vl_sld_cred_ant_fcp vl_tot_deb_fcp
+             vl_out_deb_fcp vl_tot_cred_fcp vl_out_cred_fcp vl_sld_dev_ant_fcp vl_deducoes_fcp
+             vl_recol_fcp vl_sld_cred_transportar_fcp deb_esp_fcp)a
+
+    test "E300 builds like E200" do
+      values = %{uf: "RJ", dt_ini: ~D[2026-01-01], dt_fin: ~D[2026-01-31]}
+      assert {:ok, "|E300|RJ|01012026|31012026|"} = build("E300", values)
+
+      assert [%{field: :uf, reason: {:wrong_length, 2}}] =
+               "E300" |> build(%{values | uf: "RJX"}) |> errors()
+
+      errs = "E300" |> build(%{}) |> errors()
+      assert Enum.sort(Enum.map(errs, & &1.field)) == [:dt_fin, :dt_ini, :uf]
+    end
+
+    test "E310 has 21 fields, all mandatory, in the order of the Guia" do
+      values = Map.new(@e310, &{&1, 0}) |> Map.put(:ind_mov_fcp_difal, "1")
+      assert {:ok, line} = build("E310", values)
+      assert line == "|E310|1|" <> String.duplicate("0,00|", 20)
+
+      assert Enum.map(SpedEfd.Layout.fields("020", "E310"), & &1.name) ==
+               [:ind_mov_fcp_difal | @e310]
+
+      errs = "E310" |> build(%{}) |> errors()
+      assert Enum.sort(Enum.map(errs, & &1.field)) == Enum.sort([:ind_mov_fcp_difal | @e310])
+      assert Enum.all?(errs, &(&1.reason == :required))
+    end
+
+    test "E310 decimals: two, never rounded, never negative" do
+      values = Map.new(@e310, &{&1, 0}) |> Map.put(:ind_mov_fcp_difal, "0")
+
+      assert {:ok, line} = build("E310", %{values | vl_tot_deb_fcp: Decimal.new("10")})
+      assert line =~ "|10,00|"
+
+      assert [%{field: :vl_recol_fcp, reason: {:too_many_decimals, 2}}] =
+               "E310" |> build(%{values | vl_recol_fcp: Decimal.new("0.001")}) |> errors()
+
+      assert [%{field: :deb_esp_fcp, reason: :negative}] =
+               "E310" |> build(%{values | deb_esp_fcp: -1}) |> errors()
+    end
+
+    test "E316 builds with its optional process fields empty" do
+      values = %{
+        cod_or: "006",
+        vl_or: Decimal.new("50"),
+        dt_vcto: ~D[2026-02-10],
+        cod_rec: "100129",
+        mes_ref: "012026"
+      }
+
+      assert {:ok, "|E316|006|50,00|10022026|100129|||||012026|"} = build("E316", values)
+
+      assert {:ok, "|E316|000|50,00|10022026|100129|123/2026|0|Resumo|Complemento|012026|"} =
+               build(
+                 "E316",
+                 Map.merge(values, %{
+                   cod_or: "000",
+                   num_proc: "123/2026",
+                   ind_proc: "0",
+                   proc: "Resumo",
+                   txt_compl: "Complemento"
+                 })
+               )
+    end
+
+    test "E316 required fields, sizes and MES_REF padding" do
+      errs = "E316" |> build(%{}) |> errors()
+
+      assert Enum.sort(Enum.map(errs, & &1.field)) ==
+               [:cod_or, :cod_rec, :dt_vcto, :mes_ref, :vl_or]
+
+      values = %{
+        cod_or: "006",
+        vl_or: 1,
+        dt_vcto: ~D[2026-02-10],
+        cod_rec: "1",
+        mes_ref: 12_026
+      }
+
+      assert {:ok, "|E316|006|1,00|10022026|1||||" <> "|012026|"} = build("E316", values)
+
+      assert [%{field: :cod_or, reason: {:wrong_length, 3}}] =
+               "E316" |> build(%{values | cod_or: "06"}) |> errors()
+
+      assert [%{field: :mes_ref, reason: {:wrong_length, 6}}] =
+               "E316" |> build(%{values | mes_ref: "12026"}) |> errors()
+
+      assert [%{field: :num_proc, reason: {:too_long, 60}}] =
+               "E316" |> build(Map.put(values, :num_proc, String.duplicate("9", 61))) |> errors()
+
+      assert [%{field: :ind_proc, reason: {:wrong_length, 1}}] =
+               "E316" |> build(Map.put(values, :ind_proc, "00")) |> errors()
+    end
+  end
+
   test "alphanumeric CNPJ is accepted from layout 020 and rejected before" do
     values = %{cod_part: "X", nome: "N", cod_pais: 1058, cnpj: "12ABC34501DE35", end: "Rua"}
     assert {:ok, _} = Register.build("020", "0150", values)
@@ -208,6 +380,12 @@ defmodule SpedEfd.RegisterTest do
       assert length(SpedEfd.Layout.fields(cod_ver, "D101")) == 3
       assert length(SpedEfd.Layout.fields(cod_ver, "D190")) == 8
       assert length(SpedEfd.Layout.fields(cod_ver, "E110")) == 14
+      assert length(SpedEfd.Layout.fields(cod_ver, "E200")) == 3
+      assert length(SpedEfd.Layout.fields(cod_ver, "E210")) == 14
+      assert length(SpedEfd.Layout.fields(cod_ver, "E220")) == 3
+      assert length(SpedEfd.Layout.fields(cod_ver, "E300")) == 3
+      assert length(SpedEfd.Layout.fields(cod_ver, "E310")) == 21
+      assert length(SpedEfd.Layout.fields(cod_ver, "E316")) == 9
       assert length(SpedEfd.Layout.fields(cod_ver, "1010")) == 13
     end
   end

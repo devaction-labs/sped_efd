@@ -6,7 +6,8 @@ defmodule SpedEfd.Layout do
   (`@external_resource`), so every lookup is a literal, not a parse. They cover
   only the registers phase 1 of this library emits: `0000`, `0001`, `0005`,
   `0100`, `0150`, `0190`, `0200`, `0990`, `C001`, `C100`, `C170`, `C190`,
-  `C990`, `E001`, `E100`, `E110`, `E990`, `1001`, `1010`, `1990`, `9001`,
+  `C990`, `D100`, `D101`, `D190`, `E001`, `E100`, `E110`, `E200`, `E210`, `E220`, `E300`, `E310`,
+  `E316`, `E990`, `1001`, `1010`, `1990`, `9001`,
   `9900`, `9990`, `9999` and the openers/closers of the blocks B, D, G, H and K.
 
   ## Version table
