@@ -24,12 +24,12 @@ defmodule SpedEfd.FileTest do
 
     test "Bloco 9 counts and 9999 total" do
       assert {:ok, lines} = SpedEfd.File.lines(GoldenDocument.build())
-      assert length(lines) == 90
-      assert List.last(lines) == "|9999|90|"
-      assert "|9990|48|" in lines
+      assert length(lines) == 94
+      assert List.last(lines) == "|9999|94|"
+      assert "|9990|49|" in lines
 
       block_9 = Enum.filter(lines, &String.starts_with?(&1, "|9"))
-      assert length(block_9) == 48
+      assert length(block_9) == 49
 
       totals =
         for "|9900|" <> rest <- lines, into: %{} do
@@ -37,10 +37,11 @@ defmodule SpedEfd.FileTest do
           {code, String.to_integer(count)}
         end
 
-      assert map_size(totals) == 45
-      assert totals["9900"] == 45
+      assert map_size(totals) == 46
+      assert totals["9900"] == 46
       assert totals["9001"] == 1 and totals["9990"] == 1 and totals["9999"] == 1
-      assert totals["C100"] == 1 and totals["C170"] == 1 and totals["C190"] == 1
+      assert totals["C100"] == 2 and totals["C170"] == 1 and totals["C190"] == 2
+      assert totals["C101"] == 1
       assert totals["D100"] == 1 and totals["D101"] == 1 and totals["D190"] == 1
 
       for code <- ~w(E200 E210 E220 E300 E310 E316 H005) do
@@ -57,7 +58,7 @@ defmodule SpedEfd.FileTest do
     test "block closers count their own lines, 0000 and 9999 included in their blocks" do
       assert {:ok, lines} = SpedEfd.File.lines(GoldenDocument.build())
       assert "|0990|8|" in lines
-      assert "|C990|5|" in lines
+      assert "|C990|8|" in lines
       assert "|D990|5|" in lines
       assert "|E990|10|" in lines
       assert "|H990|5|" in lines
@@ -77,7 +78,7 @@ defmodule SpedEfd.FileTest do
       assert blocks == ~w(0 B C D E G H K 1 9)
 
       cs = lines |> codes() |> Enum.filter(&String.starts_with?(&1, "C"))
-      assert cs == ~w(C001 C100 C170 C190 C990)
+      assert cs == ~w(C001 C100 C170 C190 C100 C101 C190 C990)
 
       ds = lines |> codes() |> Enum.filter(&String.starts_with?(&1, "D"))
       assert ds == ~w(D001 D100 D101 D190 D990)
@@ -109,6 +110,51 @@ defmodule SpedEfd.FileTest do
                SpedEfd.File.lines(%{document | transport_documents: [%{d100 | chv_cte: key}]})
 
       assert Enum.any?(lines, &String.contains?(&1, "|" <> key <> "|"))
+    end
+
+    test "C101 comes right after its C100 and before C170 and C190" do
+      document = GoldenDocument.build()
+      [first, second] = document.documents
+      assert {:ok, lines} = SpedEfd.File.lines(document)
+
+      assert Enum.at(lines, Enum.find_index(lines, &String.starts_with?(&1, "|C101|")) - 1) =~
+               ~r/^\|C100\|1\|0\|CLI001\|55\|00\|1\|1235\|/
+
+      assert "|C101|4,00|16,00|0,00|" in lines
+
+      with_difal = Map.put(first, :difal, second.difal)
+      assert {:ok, lines} = SpedEfd.File.lines(%{document | documents: [with_difal]})
+
+      assert ~w(C001 C100 C101 C170 C190 C990) ==
+               lines |> codes() |> Enum.filter(&String.starts_with?(&1, "C"))
+    end
+
+    test "C101 is optional and its errors carry their path" do
+      document = GoldenDocument.build()
+      [first, second] = document.documents
+
+      assert {:ok, lines} =
+               SpedEfd.File.lines(%{document | documents: [first, Map.delete(second, :difal)]})
+
+      refute Enum.any?(lines, &String.starts_with?(&1, "|C101|"))
+
+      bad = %{second | difal: Map.delete(second.difal, :vl_icms_uf_dest)}
+
+      assert {:error,
+              [
+                %{
+                  register: "C101",
+                  field: :vl_icms_uf_dest,
+                  reason: :required,
+                  path: [:documents, 1, :difal]
+                }
+              ]} = SpedEfd.build(%{document | documents: [first, bad]})
+
+      too_precise = %{second | difal: %{second.difal | vl_fcp_uf_dest: Decimal.new("1.005")}}
+
+      assert {:error,
+              [%{register: "C101", field: :vl_fcp_uf_dest, path: [:documents, 1, :difal]}]} =
+               SpedEfd.build(%{document | documents: [first, too_precise]})
     end
 
     test "D190 is required for a normal document, children are forbidden for a cancelled one" do
@@ -535,7 +581,7 @@ defmodule SpedEfd.FileTest do
       assert "|E200|MG|01012026|31012026|" in lines
       assert "|9900|E200|2|" in lines
       assert "|9900|E316|2|" in lines
-      assert List.last(lines) == "|9999|96|"
+      assert List.last(lines) == "|9999|100|"
     end
 
     test "only the new groups still open block E with IND_MOV 0" do
@@ -724,7 +770,7 @@ defmodule SpedEfd.FileTest do
   describe "errors" do
     test "register errors carry their place in the document" do
       document = GoldenDocument.build()
-      [c100] = document.documents
+      [c100, _] = document.documents
       [c170] = c100.items
       c100 = %{c100 | items: [%{c170 | cfop: "51"}]}
 
@@ -760,7 +806,7 @@ defmodule SpedEfd.FileTest do
 
     test "C190 is required for a normal document, children are forbidden for a cancelled one" do
       document = GoldenDocument.build()
-      [c100] = document.documents
+      [c100, _] = document.documents
 
       assert {:error, [%{register: "C100", field: :analytics, reason: {:required_child, "C190"}}]} =
                SpedEfd.build(%{document | documents: [Map.delete(c100, :analytics)]})
@@ -778,6 +824,15 @@ defmodule SpedEfd.FileTest do
       assert {:error,
               [%{register: "C100", field: :cod_sit, reason: {:children_not_allowed, "02"}}]} =
                SpedEfd.build(%{document | documents: [cancelled]})
+
+      difal = %{vl_fcp_uf_dest: 1, vl_icms_uf_dest: 1, vl_icms_uf_rem: 0}
+      only_difal = cancelled |> Map.delete(:analytics) |> Map.put(:difal, difal)
+
+      for sit <- ~w(02 03 04 05) do
+        assert {:error,
+                [%{register: "C100", field: :cod_sit, reason: {:children_not_allowed, ^sit}}]} =
+                 SpedEfd.build(%{document | documents: [%{only_difal | cod_sit: sit}]})
+      end
 
       assert {:ok, _} =
                SpedEfd.build(%{document | documents: [Map.delete(cancelled, :analytics)]})

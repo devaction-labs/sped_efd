@@ -125,6 +125,55 @@ defmodule SpedEfd.GoldenDocument do
               vl_ipi: 0
             }
           ]
+        },
+        %{
+          ind_oper: "1",
+          ind_emit: "0",
+          cod_part: "CLI001",
+          cod_mod: "55",
+          cod_sit: "00",
+          ser: "1",
+          num_doc: 1235,
+          chv_nfe: "35260111222333000181550010000012351000012355",
+          dt_doc: ~D[2026-01-18],
+          dt_e_s: ~D[2026-01-18],
+          vl_doc: Decimal.new("200.00"),
+          ind_pgto: "0",
+          vl_desc: 0,
+          vl_abat_nt: 0,
+          vl_merc: Decimal.new("200.00"),
+          ind_frt: "9",
+          vl_frt: 0,
+          vl_seg: 0,
+          vl_out_da: 0,
+          vl_bc_icms: Decimal.new("200.00"),
+          vl_icms: Decimal.new("24.00"),
+          vl_bc_icms_st: 0,
+          vl_icms_st: 0,
+          vl_ipi: 0,
+          vl_pis: 0,
+          vl_cofins: 0,
+          vl_pis_st: 0,
+          vl_cofins_st: 0,
+          difal: %{
+            vl_fcp_uf_dest: Decimal.new("4.00"),
+            vl_icms_uf_dest: Decimal.new("16.00"),
+            vl_icms_uf_rem: 0
+          },
+          analytics: [
+            %{
+              cst_icms: "000",
+              cfop: "6108",
+              aliq_icms: Decimal.new("12"),
+              vl_opr: Decimal.new("200.00"),
+              vl_bc_icms: Decimal.new("200.00"),
+              vl_icms: Decimal.new("24.00"),
+              vl_bc_icms_st: 0,
+              vl_icms_st: 0,
+              vl_red_bc: 0,
+              vl_ipi: 0
+            }
+          ]
         }
       ],
       transport_documents: [
@@ -172,7 +221,7 @@ defmodule SpedEfd.GoldenDocument do
           dt_ini: ~D[2026-01-01],
           dt_fin: ~D[2026-01-31],
           icms: %{
-            vl_tot_debitos: Decimal.new("240.00"),
+            vl_tot_debitos: Decimal.new("264.00"),
             vl_aj_debitos: 0,
             vl_tot_aj_debitos: 0,
             vl_estornos_cred: 0,
@@ -181,9 +230,9 @@ defmodule SpedEfd.GoldenDocument do
             vl_tot_aj_creditos: 0,
             vl_estornos_deb: 0,
             vl_sld_credor_ant: 0,
-            vl_sld_apurado: Decimal.new("240.00"),
+            vl_sld_apurado: Decimal.new("264.00"),
             vl_tot_ded: 0,
-            vl_icms_recolher: Decimal.new("240.00"),
+            vl_icms_recolher: Decimal.new("264.00"),
             vl_sld_credor_transportar: 0,
             deb_esp: 0
           }
@@ -227,29 +276,29 @@ defmodule SpedEfd.GoldenDocument do
           difal: %{
             ind_mov_fcp_difal: "1",
             vl_sld_cred_ant_difal: 0,
-            vl_tot_debitos_difal: Decimal.new("40.00"),
+            vl_tot_debitos_difal: Decimal.new("56.00"),
             vl_out_deb_difal: 0,
             vl_tot_creditos_difal: 0,
             vl_out_cred_difal: 0,
-            vl_sld_dev_ant_difal: Decimal.new("40.00"),
+            vl_sld_dev_ant_difal: Decimal.new("56.00"),
             vl_deducoes_difal: 0,
-            vl_recol_difal: Decimal.new("40.00"),
+            vl_recol_difal: Decimal.new("56.00"),
             vl_sld_cred_transportar_difal: 0,
             deb_esp_difal: 0,
             vl_sld_cred_ant_fcp: 0,
-            vl_tot_deb_fcp: Decimal.new("10.00"),
+            vl_tot_deb_fcp: Decimal.new("14.00"),
             vl_out_deb_fcp: 0,
             vl_tot_cred_fcp: 0,
             vl_out_cred_fcp: 0,
-            vl_sld_dev_ant_fcp: Decimal.new("10.00"),
+            vl_sld_dev_ant_fcp: Decimal.new("14.00"),
             vl_deducoes_fcp: 0,
-            vl_recol_fcp: Decimal.new("10.00"),
+            vl_recol_fcp: Decimal.new("14.00"),
             vl_sld_cred_transportar_fcp: 0,
             deb_esp_fcp: 0,
             obligations: [
               %{
                 cod_or: "006",
-                vl_or: Decimal.new("50.00"),
+                vl_or: Decimal.new("70.00"),
                 dt_vcto: ~D[2026-02-10],
                 cod_rec: "100129",
                 mes_ref: "012026"

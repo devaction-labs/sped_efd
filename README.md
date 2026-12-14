@@ -5,11 +5,32 @@ Elixir library that generates the **SPED Fiscal (EFD ICMS/IPI)** text file.
 A pure library: no database, no Phoenix, no network. It formats what it receives. It does **not** calculate taxes:
 the `E110` values, the `C190` totals and everything else come from the caller, and are not cross-checked.
 
-> Status: 0.1.0, phase 1.
->
-> ```elixir
-> {:sped_efd, "~> 0.1.0"}
-> ```
+## Installation
+
+```elixir
+def deps do
+  [
+    {:sped_efd, "~> 0.1.0"}
+  ]
+end
+```
+
+Requires Elixir 1.20 or later. The only runtime dependency is `decimal`.
+
+## Supported registers
+
+| Block | Registers | Input key in the document |
+|---|---|---|
+| 0 | `0000`, `0005`, `0100`, `0150`, `0190`, `0200` | `:header`, `:company`, `:accountant`, `:participants`, `:units`, `:items` |
+| C | `C100` > `C101`, `C170`, `C190` | `:documents` (each with `:difal`, `:items`, `:analytics`) |
+| D | `D100` > `D101`, `D190` | `:transport_documents` (each with `:difal`, `:analytics`) |
+| E | `E100` > `E110`; `E200` > `E210` > `E220`; `E300` > `E310` > `E316` | `:assessments`, `:st_assessments`, `:difal_assessments` |
+| H | `H005` > `H010` > `H020`, `H030` | `:inventories` |
+| 1 | `1010` | `:indicators` |
+| 9 | `9001`, `9900`, `9990`, `9999`, generated | none |
+| B, G, K | opener and closer only (always `IND_MOV = 1`), generated | none |
+
+Every `X001` and `X990` is generated. Layout versions: `COD_VER` `018`, `019` and `020` (see the table below).
 
 ## Layout versions
 
@@ -48,45 +69,53 @@ layout (accepted as 44 character texts there; digits only in 018/019). The Guia 
 
 ```elixir
 document = %{
-  header: %{cod_ver: "020", cod_fin: 0, dt_ini: ~D[2026-01-01], dt_fin: ~D[2026-01-31],
-            nome: "ACME COMERCIO LTDA", cnpj: "11222333000181", uf: "SP", ie: "110042490114",
-            cod_mun: 3_550_308, ind_perfil: "B", ind_ativ: 1},
+  header: %{
+    cod_ver: "020", cod_fin: 0, dt_ini: ~D[2026-01-01], dt_fin: ~D[2026-01-31],
+    nome: "ACME COMERCIO LTDA", cnpj: "11222333000181", uf: "SP", ie: "110042490114",
+    cod_mun: 3_550_308, ind_perfil: "B", ind_ativ: 1
+  },
   company: %{fantasia: "ACME", cep: "01310100", end: "Avenida Paulista", bairro: "Bela Vista"},
-  participants: [%{cod_part: "CLI001", nome: "CLIENTE", cod_pais: 1058, end: "Rua A"}],
+  participants: [%{cod_part: "CLI001", nome: "CLIENTE RJ", cod_pais: 1058, cod_mun: 3_304_557, end: "Rua A"}],
   units: [%{unid: "UN", descr: "Unidade"}],
   items: [%{cod_item: "P1", descr_item: "Parafuso", unid_inv: "UN", tipo_item: "00"}],
   documents: [
-    %{ind_oper: "1", ind_emit: "0", cod_mod: "55", cod_sit: "00", num_doc: 1234, ...,
-      items: [%{num_item: 1, cod_item: "P1", ...}],          # C170
-      analytics: [%{cst_icms: "000", cfop: "5102", ...}]}    # C190
+    %{
+      ind_oper: "1", ind_emit: "0", cod_part: "CLI001", cod_mod: "55", cod_sit: "00", ser: "1",
+      num_doc: 1235, chv_nfe: "35260111222333000181550010000012351000012355",
+      dt_doc: ~D[2026-01-18], vl_doc: Decimal.new("200.00"), ind_pgto: "0", ind_frt: "9",
+      vl_bc_icms: Decimal.new("200.00"), vl_icms: Decimal.new("24.00"),
+      difal: %{vl_fcp_uf_dest: Decimal.new("4.00"), vl_icms_uf_dest: Decimal.new("16.00"), vl_icms_uf_rem: 0},
+      analytics: [
+        %{cst_icms: "000", cfop: "6108", aliq_icms: 12, vl_opr: 200, vl_bc_icms: 200, vl_icms: 24,
+          vl_bc_icms_st: 0, vl_icms_st: 0, vl_red_bc: 0, vl_ipi: 0}
+      ]
+    }
   ],
-  transport_documents: [
-    %{ind_oper: "1", ind_emit: "0", cod_mod: "57", cod_sit: "00", ser: "001", num_doc: 4321, ...,
-      difal: %{vl_fcp_uf_dest: 10, vl_icms_uf_dest: 40, vl_icms_uf_rem: 0},   # D101, optional
-      analytics: [%{cst_icms: "000", cfop: "6353", ...}]}                     # D190
-  ],
-  assessments: [%{dt_ini: ~D[2026-01-01], dt_fin: ~D[2026-01-31], icms: %{...}}],  # E100 + E110
-  st_assessments: [%{uf: "RJ", dt_ini: ..., dt_fin: ...,                           # E200
-                     icms_st: %{..., adjustments: [%{...}]}}],                     # E210 + E220
-  difal_assessments: [%{uf: "RJ", dt_ini: ..., dt_fin: ...,                        # E300
-                        difal: %{..., obligations: [%{...}]}}],                    # E310 + E316
-  inventories: [%{dt_inv: ~D[2026-01-31], vl_inv: 150, mot_inv: "01",                # H005
-                  items: [%{cod_item: "P1", unid: "UN", qtd: 10, vl_unit: 5, vl_item: 50,
-                            ind_prop: "0", icms: %{...}}]}],                          # H010 + H020
-  indicators: %{ind_exp: "N", ...}                                                  # 1010
+  indicators: %{
+    ind_exp: "N", ind_ccrf: "N", ind_comb: "N", ind_usina: "N", ind_va: "N", ind_ee: "N", ind_cart: "N",
+    ind_form: "N", ind_aer: "N", ind_giaf1: "N", ind_giaf3: "N", ind_giaf4: "N", ind_rest_ressarc_compl_icms: "N"
+  }
 }
 
-{:ok, bytes} = SpedEfd.build(document)              # ISO-8859-1, CRLF
-{:ok, text} = SpedEfd.build(document, encoding: :utf8)
-{:error, [%{register: "C170", field: :cfop, reason: {:wrong_length, 4}, path: [:documents, 0, :items, 0]}]}
+{:ok, bytes} = SpedEfd.build(document)                        # ISO-8859-1, CRLF, ready for File.write!/2
+{:ok, text} = SpedEfd.build(document, encoding: :utf8)        # the same text as UTF-8 (for tests, logs)
+{:error, errors} = SpedEfd.build(put_in(document, [:header, :cod_ver], "999"))
+# [%{register: "0000", field: :cod_ver, reason: {:unsupported_cod_ver, "999"}, path: [:header]}]
 ```
+
+`errors` is a list of `%{register:, field:, reason:, path:}` maps, one per problem, with `path` pointing into the
+document (for example `[:documents, 0, :items, 0]`). The library validates everything it can and returns all errors
+at once, never a partial file. The map keys are the lower case field names of the layout (`SpedEfd.Layout.fields/2`);
+a document with `COD_SIT` `02` to `05` takes only the short list of fields. Beyond the registers shown here, the
+document keys `:st_assessments`, `:difal_assessments`, `:inventories`, `:transport_documents` and `:assessments` are
+documented in `SpedEfd.File`.
 
 `test/sped_efd/file_test.exs` builds a complete file and compares it to the hand-written
 `test/fixtures/efd_golden.txt`.
 
 ### What the caller supplies, what the library generates
 
-The caller gives content registers only: `0000`, `0005`, `0100`, `0150`, `0190`, `0200`, `C100` (with its `C170` and
+The caller gives content registers only: `0000`, `0005`, `0100`, `0150`, `0190`, `0200`, `C100` (with its `C101` as `:difal`, `C170` and
 `C190` nested under it), `D100` (CT-e 57 and CT-e OS 67, with its `D101` as `:difal` and `D190` as `:analytics`
 nested under it, key `:transport_documents`), `E100` (with its `E110`), `E200` (with its `E210` and `E220`), `E300` (with its `E310` and `E316`), `H005` (with its `H010`, and their `H020`/`H030`, key `:inventories`) and `1010`. The library generates every `X001` and `X990`, and Bloco
 9 (`9001`, one `9900` per register type including `9001`, `9900`, `9990` and `9999`, `9990`, `9999`).
@@ -110,11 +139,27 @@ Distrito Federal for just `B001` and `B990`; Bloco B content (ISS, DF only) is o
   with other marks lose the mark (`ō` is `o`); anything else (`€`, CJK, emoji) is rejected with
   `{:unsupported_char, codepoint}`.
 
+### What it does not do
+
+- **No tax calculation.** `ICMS`, `ICMS-ST`, `DIFAL`, `FCP`, the `C190` totals, the `E110`/`E210`/`E310` balances: all of
+  it comes from the caller and is formatted as given.
+- **No cross-register lookups.** Whether the `COD_PART` of a `C100` exists in `0150`, the `COD_ITEM` of a `C170` in
+  `0200`, a `UNID` in `0190`, or whether `E110` agrees with the `C190`, is not checked. The only sum the library makes
+  is the `H005` `VL_INV` against its `H010` (the Guia states the equality).
+- **No signing, no transmission, no PVA.** The output is the text file; validate and transmit it with the
+  Receita/SEFAZ validator (PVA) and your own digital certificate.
+- **No guessing.** There is no default `COD_VER`, nothing is rounded (more decimals than the field allows is an error)
+  and an unsupported character is an error, not a substitution (apart from the typographic ones listed below).
+
 ### C100 rules
 
 From the exceptions in the Guia: a document with `COD_SIT` 02, 03, 04 or 05 takes no children and only the short list of
 fields; 00 and 01 require `COD_PART`, `DT_DOC`, `VL_DOC`, `IND_PGTO` and `IND_FRT` and at least one `C190`; 06, 07 and
-08 require `COD_PART` and `DT_DOC` and a `C190`. `C170` is optional.
+08 require `COD_PART` and `DT_DOC` and a `C190`. `C170` is optional. `C101`
+(`:difal`, a single map: `VL_FCP_UF_DEST`, `VL_ICMS_UF_DEST`, `VL_ICMS_UF_REM`, all mandatory) is optional and, like
+the other children, not allowed for `COD_SIT` 02 to 05; the Guia conditions (NF-e 55, interstate sale to a consumer who is
+not an ICMS taxpayer) are not checked. Lines come out as `C100`, `C101`, `C170`..., `C190`...; `C101` is identical in
+Guia 3.1.8 and 3.2.4.
 
 ### D100 rules
 
@@ -166,7 +211,7 @@ the library follows the register (one `H020` per `H010`).
 ## Not in this version
 
 Blocks G and K content, D content other than `D100`/`D101`/`D190`, B content, other E registers (`E111`..`E116`, `E230`..`E250`, `E311`..`E313`, `E500`...), `0002`, `0015`, `0175`, `0205` and the other
-child registers of block 0, C registers other than `C100`/`C170`/`C190`, EFD-Contribuições, referential checks between
+child registers of block 0, C registers other than `C100`/`C101`/`C170`/`C190`, EFD-Contribuições, referential checks between
 registers (does the `COD_PART` of a `C100` exist in `0150`?), tax calculation, signing and transmission.
 
 ## Development

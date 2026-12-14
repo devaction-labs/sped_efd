@@ -17,6 +17,7 @@ defmodule SpedEfd.File do
         items: [%{...}],                 # 0200
         documents: [                     # C100
           %{...c100 fields...,
+            difal: %{...},               # C101, optional, 1:1 under its C100
             items: [%{...}],             # C170, under their C100
             analytics: [%{...}]}         # C190, under their C100
         ],
@@ -84,7 +85,11 @@ defmodule SpedEfd.File do
   Following the Guia (exceptions 1 to 4): a document whose `COD_SIT` is `02`,
   `03`, `04` or `05` takes no children, and one whose `COD_SIT` is `00`, `01`,
   `06`, `07` or `08` takes at least one `C190`. A `C170` is optional (own NF-e
-  usually go without).
+  usually go without). `C101` (`:difal`, a single map) is optional, and like the
+  other children it is not allowed for `COD_SIT` `02` to `05`; the library does
+  not check the conditions of the Guia (NF-e model 55, interstate sale to a
+  consumer who is not an ICMS taxpayer). Lines come out as `C100`, `C101`,
+  `C170`..., `C190`...
 
   ## D100 children
 
@@ -435,15 +440,17 @@ defmodule SpedEfd.File do
   end
 
   defp c100(cv, errors, document, path) when is_map(document) do
+    {difal, document} = Map.pop(document, :difal)
     {items, document} = pop_children(document, :items)
     {analytics, document} = pop_children(document, :analytics)
 
     {parent, errors} = emit(cv, {[], errors}, "C100", document, path)
-    errors = child_rules(cv, errors, document, items, analytics, path)
+    errors = child_rules(cv, errors, document, difal, items, analytics, path)
 
+    {c101, errors} = optional(cv, errors, "C101", difal, path ++ [:difal])
     {c170, errors} = many_at(cv, errors, "C170", items, path ++ [:items])
     {c190, errors} = many_at(cv, errors, "C190", analytics, path ++ [:analytics])
-    {parent ++ c170 ++ c190, errors}
+    {parent ++ c101 ++ c170 ++ c190, errors}
   end
 
   defp c100(cv, errors, document, path), do: emit(cv, {[], errors}, "C100", document, path)
@@ -471,10 +478,10 @@ defmodule SpedEfd.File do
      ]}
   end
 
-  defp child_rules(cv, errors, document, items, analytics, path) do
+  defp child_rules(cv, errors, document, difal, items, analytics, path) do
     case cod_sit(cv, "C100", document) do
       sit when sit in @no_children_sit ->
-        if items == [] and analytics == [] do
+        if is_nil(difal) and items == [] and analytics == [] do
           errors
         else
           [

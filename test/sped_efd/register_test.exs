@@ -167,6 +167,20 @@ defmodule SpedEfd.RegisterTest do
       assert Enum.sort(Enum.map(errs, & &1.field)) == [:num_doc, :ser]
     end
 
+    test "C101 build, in 018 and 020" do
+      values = %{vl_fcp_uf_dest: 4, vl_icms_uf_dest: Decimal.new("16.5"), vl_icms_uf_rem: 0}
+
+      for cod_ver <- ["018", "019", "020"] do
+        assert {:ok, "|C101|4,00|16,50|0,00|"} = Register.build(cod_ver, "C101", values)
+      end
+
+      assert [%{field: :vl_icms_uf_rem, reason: :required}] =
+               "C101" |> build(%{vl_fcp_uf_dest: 1, vl_icms_uf_dest: 1}) |> errors()
+
+      assert [%{field: :vl_fcp_uf_dest}] =
+               "C101" |> build(%{values | vl_fcp_uf_dest: Decimal.new("1.234")}) |> errors()
+    end
+
     test "D101 and D190 builds" do
       assert {:ok, "|D101|10,00|20,50|0,00|"} =
                Register.build("020", "D101", %{
@@ -501,6 +515,7 @@ defmodule SpedEfd.RegisterTest do
   test "layout field counts" do
     for cod_ver <- SpedEfd.Layout.cod_vers() do
       assert length(SpedEfd.Layout.fields(cod_ver, "C100")) == 28
+      assert length(SpedEfd.Layout.fields(cod_ver, "C101")) == 3
       assert length(SpedEfd.Layout.fields(cod_ver, "C170")) == 37
       assert length(SpedEfd.Layout.fields(cod_ver, "C190")) == 11
       assert length(SpedEfd.Layout.fields(cod_ver, "D100")) == 24
