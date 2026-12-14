@@ -258,6 +258,35 @@ defmodule SpedEfd.GoldenDocument do
           }
         }
       ],
+      inventories: [
+        %{
+          dt_inv: ~D[2026-01-31],
+          vl_inv: Decimal.new("150.00"),
+          mot_inv: "01",
+          items: [
+            %{
+              cod_item: "PROD001",
+              unid: "UN",
+              qtd: Decimal.new("10.000"),
+              vl_unit: Decimal.new("5.000000"),
+              vl_item: Decimal.new("50.00"),
+              ind_prop: "0",
+              cod_cta: "1.1.03.01",
+              vl_item_ir: Decimal.new("48.50")
+            },
+            %{
+              cod_item: "PROD001",
+              unid: "UN",
+              qtd: Decimal.new("4.000"),
+              vl_unit: Decimal.new("25.000000"),
+              vl_item: Decimal.new("100.00"),
+              ind_prop: "2",
+              cod_part: "CLI001",
+              txt_compl: "Consignado"
+            }
+          ]
+        }
+      ],
       indicators:
         Map.new(
           ~w(ind_exp ind_ccrf ind_comb ind_usina ind_va ind_ee ind_cart ind_form ind_aer

@@ -363,6 +363,133 @@ defmodule SpedEfd.RegisterTest do
     end
   end
 
+  describe "Bloco H" do
+    for cod_ver <- ["018", "019", "020"] do
+      @cod_ver cod_ver
+
+      test "H005 builds with its sizes and 2 decimals (#{cod_ver})" do
+        values = %{dt_inv: ~D[2026-01-31], vl_inv: Decimal.new("150"), mot_inv: "01"}
+        assert {:ok, "|H005|31012026|150,00|01|"} = build("H005", values, @cod_ver)
+
+        assert [%{field: :vl_inv, reason: {:too_many_decimals, 2}}] =
+                 "H005" |> build(%{values | vl_inv: Decimal.new("1.001")}, @cod_ver) |> errors()
+
+        assert [%{field: :mot_inv, reason: {:wrong_length, 2}}] =
+                 "H005" |> build(%{values | mot_inv: "1"}, @cod_ver) |> errors()
+
+        assert Enum.sort(Enum.map(errors(build("H005", %{}, @cod_ver)), & &1.field)) ==
+                 [:dt_inv, :mot_inv, :vl_inv]
+      end
+    end
+
+    @h010 %{
+      cod_item: "PROD001",
+      unid: "UN",
+      qtd: Decimal.new("10"),
+      vl_unit: Decimal.new("5"),
+      vl_item: Decimal.new("50"),
+      ind_prop: "0"
+    }
+
+    test "H010 writes QTD with 3 decimals, VL_UNIT with 6 and VL_ITEM with 2" do
+      assert {:ok, "|H010|PROD001|UN|10,000|5,000000|50,00|0||||" <> "|"} = build("H010", @h010)
+
+      values = %{
+        @h010
+        | qtd: Decimal.new("0.125"),
+          vl_unit: Decimal.new("3.141592"),
+          vl_item: Decimal.new("0.39")
+      }
+
+      values =
+        Map.merge(values, %{
+          ind_prop: "1",
+          cod_part: "CLI001",
+          txt_compl: "Em poder de terceiro",
+          cod_cta: "1.1.03.01",
+          vl_item_ir: Decimal.new("0.35")
+        })
+
+      assert {:ok,
+              "|H010|PROD001|UN|0,125|3,141592|0,39|1|CLI001|Em poder de terceiro|1.1.03.01|0,35|"} =
+               build("H010", values)
+    end
+
+    test "H010 does not round quantities and unit values" do
+      assert [%{field: :qtd, reason: {:too_many_decimals, 3}}] =
+               "H010" |> build(%{@h010 | qtd: Decimal.new("1.0005")}) |> errors()
+
+      assert [%{field: :vl_unit, reason: {:too_many_decimals, 6}}] =
+               "H010" |> build(%{@h010 | vl_unit: Decimal.new("1.0000005")}) |> errors()
+
+      assert [%{field: :vl_item, reason: {:too_many_decimals, 2}}] =
+               "H010" |> build(%{@h010 | vl_item: Decimal.new("1.005")}) |> errors()
+
+      assert [%{field: :vl_item_ir, reason: {:too_many_decimals, 2}}] =
+               "H010" |> build(Map.put(@h010, :vl_item_ir, Decimal.new("1.005"))) |> errors()
+
+      assert [%{field: :qtd, reason: :negative}] =
+               "H010" |> build(%{@h010 | qtd: -1}) |> errors()
+    end
+
+    test "H010 required fields and sizes" do
+      assert Enum.sort(Enum.map(errors(build("H010", %{})), & &1.field)) ==
+               [:cod_item, :ind_prop, :qtd, :unid, :vl_item, :vl_unit]
+
+      assert [%{field: :unid, reason: {:too_long, 6}}] =
+               "H010" |> build(%{@h010 | unid: "TOOLONG"}) |> errors()
+
+      assert [%{field: :cod_item, reason: {:too_long, 60}}] =
+               "H010" |> build(%{@h010 | cod_item: String.duplicate("A", 61)}) |> errors()
+
+      assert [%{field: :ind_prop, reason: {:wrong_length, 1}}] =
+               "H010" |> build(%{@h010 | ind_prop: "10"}) |> errors()
+    end
+
+    test "H010 COD_PART is required when IND_PROP is 1 or 2 only" do
+      for ind_prop <- ~w(1 2) do
+        assert [%{field: :cod_part, reason: :required}] =
+                 "H010" |> build(%{@h010 | ind_prop: ind_prop}) |> errors()
+
+        assert {:ok, _} = build("H010", Map.merge(@h010, %{ind_prop: ind_prop, cod_part: "P"}))
+      end
+
+      assert {:ok, _} = build("H010", @h010)
+    end
+
+    test "H020 builds with CST_ICMS of 3 digits and 2 decimals" do
+      values = %{cst_icms: "060", bc_icms: Decimal.new("25"), vl_icms: Decimal.new("4.5")}
+      assert {:ok, "|H020|060|25,00|4,50|"} = build("H020", values)
+      assert {:ok, "|H020|060|25,00|4,50|"} = build("H020", %{values | cst_icms: 60})
+
+      assert [%{field: :cst_icms, reason: {:wrong_length, 3}}] =
+               "H020" |> build(%{values | cst_icms: "60"}) |> errors()
+
+      assert [%{field: :bc_icms, reason: {:too_many_decimals, 2}}] =
+               "H020" |> build(%{values | bc_icms: Decimal.new("1.001")}) |> errors()
+
+      assert Enum.sort(Enum.map(errors(build("H020", %{})), & &1.field)) ==
+               [:bc_icms, :cst_icms, :vl_icms]
+    end
+
+    test "H030 takes four values with 6 decimals, all required" do
+      values = %{
+        vl_icms_op: Decimal.new("1.5"),
+        vl_bc_icms_st: Decimal.new("20"),
+        vl_icms_st: Decimal.new("3.6"),
+        vl_fcp: Decimal.new("0.4")
+      }
+
+      assert {:ok, "|H030|1,500000|20,000000|3,600000|0,400000|"} = build("H030", values)
+
+      assert [%{field: :vl_fcp, reason: {:too_many_decimals, 6}}] =
+               "H030" |> build(%{values | vl_fcp: Decimal.new("0.0000001")}) |> errors()
+
+      assert Enum.sort(Enum.map(errors(build("H030", %{})), & &1.field)) ==
+               [:vl_bc_icms_st, :vl_fcp, :vl_icms_op, :vl_icms_st]
+    end
+  end
+
   test "alphanumeric CNPJ is accepted from layout 020 and rejected before" do
     values = %{cod_part: "X", nome: "N", cod_pais: 1058, cnpj: "12ABC34501DE35", end: "Rua"}
     assert {:ok, _} = Register.build("020", "0150", values)
@@ -386,6 +513,10 @@ defmodule SpedEfd.RegisterTest do
       assert length(SpedEfd.Layout.fields(cod_ver, "E300")) == 3
       assert length(SpedEfd.Layout.fields(cod_ver, "E310")) == 21
       assert length(SpedEfd.Layout.fields(cod_ver, "E316")) == 9
+      assert length(SpedEfd.Layout.fields(cod_ver, "H005")) == 3
+      assert length(SpedEfd.Layout.fields(cod_ver, "H010")) == 10
+      assert length(SpedEfd.Layout.fields(cod_ver, "H020")) == 3
+      assert length(SpedEfd.Layout.fields(cod_ver, "H030")) == 4
       assert length(SpedEfd.Layout.fields(cod_ver, "1010")) == 13
     end
   end

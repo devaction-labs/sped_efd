@@ -39,6 +39,13 @@ defmodule SpedEfd.File do
             difal: %{...,                # E310, required under each E300
               obligations: [%{...}]}}    # E316, under the E310
         ],
+        inventories: [                   # H005 (inventory totals), one per inventory date
+          %{dt_inv: ..., vl_inv: ..., mot_inv: ...,
+            items: [                     # H010, under their H005
+              %{...h010 fields...,
+                icms: %{...},            # H020, 1:1 under its H010
+                st_info: %{...}}]}       # H030, 1:1 under its H010 (MOT_INV 06)
+        ],
         indicators: %{...}               # 1010, required
       }
 
@@ -62,9 +69,10 @@ defmodule SpedEfd.File do
   when `:documents` is not empty, block E when any of `:assessments`,
   `:st_assessments` or `:difal_assessments` produces a register, and
   `1` otherwise; block D is `0` when `:transport_documents` is not empty and `1`
-  otherwise; blocks B, G, H and K are always emitted empty with `IND_MOV = 1`
+  otherwise; block H is `0` when `:inventories` is not empty and `1` otherwise;
+  blocks B, G and K are always emitted empty with `IND_MOV = 1`
   (the Guia asks every taxpayer outside the Distrito Federal for just `B001` and
-  `B990`; G, H and K are out of scope of this version, and so are the communication
+  `B990`; G and K are out of scope of this version, and so are the communication
   and telecommunication registers of block D, D500 and D700).
 
   The counts follow the Guia: the total of block 0 includes `0000`, the total of
@@ -108,6 +116,31 @@ defmodule SpedEfd.File do
   table; the pairing of `NUM_PROC` with `IND_PROC` and `PROC` in `E316`. The
   caller supplies the totals and they are not cross-checked.
 
+  ## Bloco H (inventory)
+
+  Each `H005` (`:inventories`) carries its `H010` in `:items`; each `H010` may carry
+  `:icms` (`H020`) and `:st_info` (`H030`), both 1:1. `COD_ITEM`, `UNID` and `COD_PART`
+  of the `H010` are not looked up in `0200`, `0190` and `0150`.
+
+  Rules encoded (Guia 3.1.8 and 3.2.4, identical): `DT_INV` may not be after the
+  `DT_FIN` of `0000` (`{:after_dt_fin, date}`), and an inventory with `MOT_INV` `01`
+  cannot be presented after the second month following `DT_INV`
+  (`:inventory_too_late`); an `H005` with `VL_INV` greater than zero requires at
+  least one `H010` (`{:required_child, "H010"}`), and with `VL_INV` zero takes none
+  (`{:children_not_allowed, :zero_inventory}`); `VL_INV` must equal the sum of the
+  `VL_ITEM` of its `H010` (`{:vl_inv_mismatch, %{expected:}}`); `H020` is required on
+  every `H010` when `MOT_INV` is `03`, `04` or `05` (for `02` it is optional, the
+  Guia asks it only for the items whose taxation changed); `H030` is required on every
+  `H010` when `MOT_INV` is `06` and not allowed for any other motive
+  (`{:not_allowed_for_mot_inv, mot_inv}`). `COD_PART` of the `H010` is required when
+  `IND_PROP` is `1` or `2` (layout `required_when`).
+
+  Not encoded: that `COD_ITEM`, `UNID` and `COD_PART` exist in `0200`/`0190`/`0150`; the
+  `H005` with `MOT_INV` `06` that the Guia asks when `C180`, `C181`, `C185`, `C186`,
+  `C330`, `C380`, `C430`, `C480`, `C815` or `C870` are present (those registers are not
+  covered); the February `H005` (`01`, 31/12) warning of the PVA; `COD_CTA`, mandatory
+  only for the profiles A and B; that `H020` is absent for `MOT_INV` `01` and `06`.
+
   ## Errors
 
   `{:error, errors}` lists every problem, each
@@ -117,7 +150,7 @@ defmodule SpedEfd.File do
 
   alias SpedEfd.{Field, Layout, Register}
 
-  @document_keys ~w(header company accountant participants units items documents transport_documents assessments st_assessments difal_assessments indicators)a
+  @document_keys ~w(header company accountant participants units items documents transport_documents assessments st_assessments difal_assessments inventories indicators)a
   @closer_fields %{
     "0" => :qtd_lin_0,
     "B" => :qtd_lin_b,
@@ -264,7 +297,7 @@ defmodule SpedEfd.File do
       |> block_d(cv, document)
       |> block_e(cv, document)
       |> simple_block("G", 1)
-      |> simple_block("H", 1)
+      |> block_h(cv, document)
       |> simple_block("K", 1)
       |> block_1(cv, document)
 
@@ -326,6 +359,11 @@ defmodule SpedEfd.File do
 
     body = e100 ++ e200 ++ e300
     {[{"E", if(body == [], do: 1, else: 0), [], body} | blocks], errors}
+  end
+
+  defp block_h({blocks, errors}, cv, document) do
+    {body, errors} = inventories(cv, errors, Map.get(document, :inventories), document)
+    {[{"H", if(body == [], do: 1, else: 0), [], body} | blocks], errors}
   end
 
   defp block_1({blocks, errors}, cv, document) do
@@ -525,6 +563,210 @@ defmodule SpedEfd.File do
 
       _ ->
         errors
+    end
+  end
+
+  # -- H005 with its H010, H020 and H030 --------------------------------------------
+
+  @inventory_with_icms_info ~w(03 04 05)
+
+  defp inventories(_cv, errors, nil, _document), do: {[], errors}
+
+  defp inventories(cv, errors, list, document) when is_list(list) do
+    header = Map.get(document, :header)
+
+    list
+    |> Enum.with_index()
+    |> Enum.reduce({[], errors}, fn {inventory, index}, {lines, errors} ->
+      {inventory_lines, errors} = h005(cv, errors, inventory, [:inventories, index], header)
+      {lines ++ inventory_lines, errors}
+    end)
+  end
+
+  defp inventories(_cv, errors, _other, _document) do
+    {[], [%{register: "H005", field: :inventories, reason: :invalid_list, path: []} | errors]}
+  end
+
+  defp h005(cv, errors, inventory, path, header) when is_map(inventory) do
+    {items, inventory} = pop_children(inventory, :items)
+
+    {parent, errors} = emit(cv, {[], errors}, "H005", inventory, path)
+    errors = inventory_date_errors(cv, errors, inventory, header, path)
+    errors = inventory_child_rules(cv, errors, inventory, items, path)
+
+    {h010, errors} = h010_list(cv, errors, inventory, items, path ++ [:items])
+    {parent ++ h010, errors}
+  end
+
+  defp h005(cv, errors, inventory, path, _header),
+    do: emit(cv, {[], errors}, "H005", inventory, path)
+
+  defp h010_list(cv, errors, inventory, items, path) when is_list(items) do
+    mot_inv = text_of(cv, "H005", inventory, :mot_inv)
+
+    items
+    |> Enum.with_index()
+    |> Enum.reduce({[], errors}, fn {item, index}, {lines, errors} ->
+      {item_lines, errors} = h010(cv, errors, item, mot_inv, path ++ [index])
+      {lines ++ item_lines, errors}
+    end)
+  end
+
+  defp h010_list(cv, errors, _inventory, items, path),
+    do: many_at(cv, errors, "H010", items, path)
+
+  defp h010(cv, errors, item, mot_inv, path) when is_map(item) do
+    {icms, item} = Map.pop(item, :icms)
+    {st_info, item} = Map.pop(item, :st_info)
+
+    {parent, errors} = emit(cv, {[], errors}, "H010", item, path)
+    errors = item_child_rules(errors, mot_inv, icms, st_info, path)
+
+    {h020, errors} = optional(cv, errors, "H020", icms, path ++ [:icms])
+    {h030, errors} = optional(cv, errors, "H030", st_info, path ++ [:st_info])
+    {parent ++ h020 ++ h030, errors}
+  end
+
+  defp h010(cv, errors, item, _mot_inv, path), do: emit(cv, {[], errors}, "H010", item, path)
+
+  # H020 is asked for MOT_INV 03 to 05 (and optional for 02, only the items whose
+  # taxation changed); H030 only for MOT_INV 06.
+  defp item_child_rules(errors, mot_inv, icms, st_info, path) do
+    errors =
+      if mot_inv in @inventory_with_icms_info and is_nil(icms) do
+        [
+          %{register: "H010", field: :icms, reason: {:required_child, "H020"}, path: path}
+          | errors
+        ]
+      else
+        errors
+      end
+
+    cond do
+      mot_inv == "06" and is_nil(st_info) ->
+        [
+          %{register: "H010", field: :st_info, reason: {:required_child, "H030"}, path: path}
+          | errors
+        ]
+
+      is_binary(mot_inv) and mot_inv != "06" and not is_nil(st_info) ->
+        [
+          %{
+            register: "H010",
+            field: :st_info,
+            reason: {:not_allowed_for_mot_inv, mot_inv},
+            path: path
+          }
+          | errors
+        ]
+
+      true ->
+        errors
+    end
+  end
+
+  # H010 is required when VL_INV > 0, forbidden when it is zero, and VL_INV is the
+  # sum of the VL_ITEM of the H010 (a non-list is reported by the H010 build).
+  defp inventory_child_rules(cv, errors, inventory, items, path) when is_list(items) do
+    case decimal_of(cv, "H005", inventory, :vl_inv) do
+      nil ->
+        errors
+
+      vl_inv ->
+        cond do
+          Decimal.gt?(vl_inv, 0) and items == [] ->
+            [
+              %{register: "H005", field: :items, reason: {:required_child, "H010"}, path: path}
+              | errors
+            ]
+
+          Decimal.eq?(vl_inv, 0) and items != [] ->
+            [
+              %{
+                register: "H005",
+                field: :items,
+                reason: {:children_not_allowed, :zero_inventory},
+                path: path
+              }
+              | errors
+            ]
+
+          Decimal.gt?(vl_inv, 0) ->
+            sum_errors(cv, errors, vl_inv, items, path)
+
+          true ->
+            errors
+        end
+    end
+  end
+
+  defp inventory_child_rules(_cv, errors, _inventory, _items, _path), do: errors
+
+  defp sum_errors(cv, errors, vl_inv, items, path) do
+    values = for item <- items, is_map(item), do: decimal_of(cv, "H010", item, :vl_item)
+
+    if Enum.all?(values, &match?(%Decimal{}, &1)) do
+      expected = Enum.reduce(values, Decimal.new(0), &Decimal.add/2)
+
+      if Decimal.eq?(expected, vl_inv) do
+        errors
+      else
+        [
+          %{
+            register: "H005",
+            field: :vl_inv,
+            reason: {:vl_inv_mismatch, %{expected: expected}},
+            path: path
+          }
+          | errors
+        ]
+      end
+    else
+      errors
+    end
+  end
+
+  # DT_INV may not be after the DT_FIN of 0000; an inventory at the end of the
+  # period (MOT_INV 01) cannot be presented after the second month after DT_INV.
+  defp inventory_date_errors(cv, errors, inventory, header, path) when is_map(header) do
+    with %Date{} = dt_fin <- date_of(cv, "0000", header, :dt_fin),
+         %Date{} = dt_inv <- date_of(cv, "H005", inventory, :dt_inv) do
+      months = dt_fin.year * 12 + dt_fin.month - (dt_inv.year * 12 + dt_inv.month)
+
+      cond do
+        Date.compare(dt_inv, dt_fin) == :gt ->
+          [
+            %{register: "H005", field: :dt_inv, reason: {:after_dt_fin, dt_fin}, path: path}
+            | errors
+          ]
+
+        months > 2 and text_of(cv, "H005", inventory, :mot_inv) == "01" ->
+          [%{register: "H005", field: :dt_inv, reason: :inventory_too_late, path: path} | errors]
+
+        true ->
+          errors
+      end
+    else
+      _ -> errors
+    end
+  end
+
+  defp inventory_date_errors(_cv, errors, _inventory, _header, _path), do: errors
+
+  defp text_of(cv, code, values, name) do
+    spec = Enum.find(Layout.fields(cv, code), &(&1.name == name))
+
+    case Field.format(spec, Register.fetch(values, spec), required: false) do
+      {:ok, ""} -> nil
+      {:ok, text} -> text
+      {:error, _} -> nil
+    end
+  end
+
+  defp decimal_of(cv, code, values, name) do
+    case text_of(cv, code, values, name) do
+      nil -> nil
+      text -> text |> String.replace(",", ".") |> Decimal.new()
     end
   end
 

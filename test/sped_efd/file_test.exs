@@ -24,12 +24,12 @@ defmodule SpedEfd.FileTest do
 
     test "Bloco 9 counts and 9999 total" do
       assert {:ok, lines} = SpedEfd.File.lines(GoldenDocument.build())
-      assert length(lines) == 85
-      assert List.last(lines) == "|9999|85|"
-      assert "|9990|46|" in lines
+      assert length(lines) == 90
+      assert List.last(lines) == "|9999|90|"
+      assert "|9990|48|" in lines
 
       block_9 = Enum.filter(lines, &String.starts_with?(&1, "|9"))
-      assert length(block_9) == 46
+      assert length(block_9) == 48
 
       totals =
         for "|9900|" <> rest <- lines, into: %{} do
@@ -37,15 +37,17 @@ defmodule SpedEfd.FileTest do
           {code, String.to_integer(count)}
         end
 
-      assert map_size(totals) == 43
-      assert totals["9900"] == 43
+      assert map_size(totals) == 45
+      assert totals["9900"] == 45
       assert totals["9001"] == 1 and totals["9990"] == 1 and totals["9999"] == 1
       assert totals["C100"] == 1 and totals["C170"] == 1 and totals["C190"] == 1
       assert totals["D100"] == 1 and totals["D101"] == 1 and totals["D190"] == 1
 
-      for code <- ~w(E200 E210 E220 E300 E310 E316) do
+      for code <- ~w(E200 E210 E220 E300 E310 E316 H005) do
         assert totals[code] == 1
       end
+
+      assert totals["H010"] == 2
 
       for {code, count} <- totals do
         assert Enum.count(codes(lines), &(&1 == code)) == count
@@ -58,6 +60,7 @@ defmodule SpedEfd.FileTest do
       assert "|C990|5|" in lines
       assert "|D990|5|" in lines
       assert "|E990|10|" in lines
+      assert "|H990|5|" in lines
       assert "|1990|3|" in lines
       assert "|B990|2|" in lines
     end
@@ -83,6 +86,10 @@ defmodule SpedEfd.FileTest do
       es = lines |> codes() |> Enum.filter(&String.starts_with?(&1, "E"))
       assert es == ~w(E001 E100 E110 E200 E210 E220 E300 E310 E316 E990)
       assert "|E001|0|" in lines
+
+      hs = lines |> codes() |> Enum.filter(&String.starts_with?(&1, "H"))
+      assert hs == ~w(H001 H005 H010 H010 H990)
+      assert "|H001|0|" in lines
     end
   end
 
@@ -195,10 +202,263 @@ defmodule SpedEfd.FileTest do
     end
   end
 
+  describe "Bloco H" do
+    defp h_codes(lines),
+      do: lines |> codes() |> Enum.filter(&String.starts_with?(&1, "H"))
+
+    defp inventory(mot_inv, items, changes \\ %{}) do
+      Map.merge(
+        %{
+          dt_inv: ~D[2026-01-31],
+          vl_inv: Decimal.new("100.00"),
+          mot_inv: mot_inv,
+          items: items
+        },
+        changes
+      )
+    end
+
+    defp inventory_item(changes \\ %{}) do
+      Map.merge(
+        %{
+          cod_item: "PROD001",
+          unid: "UN",
+          qtd: Decimal.new("4"),
+          vl_unit: Decimal.new("25"),
+          vl_item: Decimal.new("100.00"),
+          ind_prop: "0"
+        },
+        changes
+      )
+    end
+
+    defp with_inventories(inventories),
+      do: Map.put(GoldenDocument.build(), :inventories, inventories)
+
+    defp inventory_errors(inventories) do
+      assert {:error, errors} = SpedEfd.File.lines(with_inventories(inventories))
+      errors
+    end
+
+    test "no inventories: H is opener + closer with IND_MOV 1" do
+      document = Map.delete(GoldenDocument.build(), :inventories)
+      assert {:ok, lines} = SpedEfd.File.lines(document)
+      assert ["|H001|1|", "|H990|2|"] = Enum.filter(lines, &String.starts_with?(&1, "|H"))
+      assert "|9900|H001|1|" in lines
+      refute "|9900|H005|1|" in lines
+    end
+
+    test "an empty list is the same as none" do
+      assert {:ok, lines} = SpedEfd.File.lines(with_inventories([]))
+      assert ["|H001|1|", "|H990|2|"] = Enum.filter(lines, &String.starts_with?(&1, "|H"))
+    end
+
+    test "H020 under an H010 of a MOT_INV 02 inventory, H030 under a MOT_INV 06 one" do
+      icms = %{cst_icms: "060", bc_icms: Decimal.new("25"), vl_icms: Decimal.new("4.5")}
+
+      st_info = %{
+        vl_icms_op: Decimal.new("1.5"),
+        vl_bc_icms_st: Decimal.new("20"),
+        vl_icms_st: Decimal.new("3.6"),
+        vl_fcp: Decimal.new("0.4")
+      }
+
+      document =
+        with_inventories([
+          inventory("02", [inventory_item(%{icms: icms}), inventory_item()], %{
+            vl_inv: Decimal.new("200.00")
+          }),
+          inventory("06", [inventory_item(%{st_info: st_info})])
+        ])
+
+      assert {:ok, lines} = SpedEfd.File.lines(document)
+      assert h_codes(lines) == ~w(H001 H005 H010 H020 H010 H005 H010 H030 H990)
+      assert "|H020|060|25,00|4,50|" in lines
+      assert "|H030|1,500000|20,000000|3,600000|0,400000|" in lines
+      assert "|9900|H010|3|" in lines
+      assert "|9900|H020|1|" in lines
+      assert "|9900|H030|1|" in lines
+      assert "|H990|9|" in lines
+      assert List.last(lines) == "|9999|#{length(lines)}|"
+    end
+
+    test "H020 is required on every item of MOT_INV 03, 04 and 05, optional for 02 and 01" do
+      for mot <- ~w(03 04 05) do
+        assert [
+                 %{
+                   register: "H010",
+                   field: :icms,
+                   reason: {:required_child, "H020"},
+                   path: [:inventories, 0, :items, 0]
+                 }
+               ] == inventory_errors([inventory(mot, [inventory_item()])])
+      end
+
+      for mot <- ~w(01 02) do
+        assert {:ok, _} =
+                 SpedEfd.File.lines(with_inventories([inventory(mot, [inventory_item()])]))
+      end
+    end
+
+    test "H030 is required for MOT_INV 06 and not allowed for the other motives" do
+      assert [%{register: "H010", field: :st_info, reason: {:required_child, "H030"}}] =
+               inventory_errors([inventory("06", [inventory_item()])])
+
+      st_info = Map.new(~w(vl_icms_op vl_bc_icms_st vl_icms_st vl_fcp)a, &{&1, 1})
+
+      assert [
+               %{
+                 register: "H010",
+                 field: :st_info,
+                 reason: {:not_allowed_for_mot_inv, "01"},
+                 path: [:inventories, 0, :items, 0]
+               }
+             ] ==
+               inventory_errors([inventory("01", [inventory_item(%{st_info: st_info})])])
+    end
+
+    test "VL_INV above zero requires an H010, zero takes none" do
+      assert [
+               %{
+                 register: "H005",
+                 field: :items,
+                 reason: {:required_child, "H010"},
+                 path: [:inventories, 0]
+               }
+             ] == inventory_errors([inventory("01", [])])
+
+      assert [%{field: :items, reason: {:required_child, "H010"}}] =
+               inventory_errors([inventory("01", nil)])
+
+      assert [%{field: :items, reason: {:children_not_allowed, :zero_inventory}}] =
+               inventory_errors([inventory("01", [inventory_item()], %{vl_inv: 0})])
+
+      assert {:ok, lines} =
+               SpedEfd.File.lines(with_inventories([inventory("01", [], %{vl_inv: 0})]))
+
+      assert h_codes(lines) == ~w(H001 H005 H990)
+      assert "|H005|31012026|0,00|01|" in lines
+    end
+
+    test "VL_INV must be the sum of the VL_ITEM" do
+      assert [
+               %{
+                 register: "H005",
+                 field: :vl_inv,
+                 reason: {:vl_inv_mismatch, %{expected: expected}},
+                 path: [:inventories, 0]
+               }
+             ] = inventory_errors([inventory("01", [inventory_item()], %{vl_inv: 99})])
+
+      assert Decimal.eq?(expected, 100)
+
+      two = [
+        inventory_item(%{vl_item: Decimal.new("0.10")}),
+        inventory_item(%{vl_item: Decimal.new("0.20")})
+      ]
+
+      assert {:ok, _} =
+               SpedEfd.File.lines(
+                 with_inventories([inventory("01", two, %{vl_inv: Decimal.new("0.30")})])
+               )
+    end
+
+    test "COD_PART is required when IND_PROP is 1 or 2, with the path of the item" do
+      for ind_prop <- ~w(1 2) do
+        assert [
+                 %{
+                   register: "H010",
+                   field: :cod_part,
+                   reason: :required,
+                   path: [:inventories, 0, :items, 1]
+                 }
+               ] ==
+                 inventory_errors([
+                   inventory("01", [
+                     inventory_item(%{vl_item: 40, ind_prop: "0"}),
+                     inventory_item(%{vl_item: 60, ind_prop: ind_prop})
+                   ])
+                 ])
+      end
+    end
+
+    test "H010 quantities take 3 decimals and unit values 6, nothing is rounded" do
+      item = inventory_item(%{qtd: Decimal.new("1.0001")})
+
+      assert [%{register: "H010", field: :qtd, reason: {:too_many_decimals, 3}}] =
+               inventory_errors([inventory("01", [item])])
+
+      item = inventory_item(%{vl_unit: Decimal.new("1.0000001")})
+
+      assert [%{register: "H010", field: :vl_unit, reason: {:too_many_decimals, 6}}] =
+               inventory_errors([inventory("01", [item])])
+    end
+
+    test "DT_INV may not be after the DT_FIN of 0000" do
+      assert [
+               %{
+                 register: "H005",
+                 field: :dt_inv,
+                 reason: {:after_dt_fin, ~D[2026-01-31]},
+                 path: [:inventories, 0]
+               }
+             ] ==
+               inventory_errors([inventory("01", [inventory_item()], %{dt_inv: ~D[2026-02-01]})])
+    end
+
+    test "an inventory at the end of the period cannot be presented after the second month" do
+      # DT_FIN is 31/01/2026: December and November are inside the two months
+      for dt_inv <- [~D[2025-12-31], ~D[2025-11-30]] do
+        inventories = [inventory("01", [inventory_item()], %{dt_inv: dt_inv})]
+        assert {:ok, _} = SpedEfd.File.lines(with_inventories(inventories))
+      end
+
+      october = %{dt_inv: ~D[2025-10-31]}
+
+      assert [%{register: "H005", field: :dt_inv, reason: :inventory_too_late}] =
+               inventory_errors([inventory("01", [inventory_item()], october)])
+
+      # the limit is of MOT_INV 01 only
+      icms = %{cst_icms: "000", bc_icms: 0, vl_icms: 0}
+
+      assert {:ok, _} =
+               SpedEfd.File.lines(
+                 with_inventories([inventory("03", [inventory_item(%{icms: icms})], october)])
+               )
+    end
+
+    test "errors carry the path of the H020 and H030" do
+      assert [
+               %{register: "H020", field: :cst_icms, reason: :required, path: path}
+               | _
+             ] =
+               inventory_errors([
+                 inventory("02", [inventory_item(%{icms: %{bc_icms: 1, vl_icms: 1}})])
+               ])
+
+      assert path == [:inventories, 0, :items, 0, :icms]
+    end
+
+    test "the lists must be lists" do
+      assert [%{register: "H005", field: :inventories, reason: :invalid_list, path: []}] =
+               (fn ->
+                  assert {:error, errors} =
+                           SpedEfd.File.lines(Map.put(GoldenDocument.build(), :inventories, %{}))
+
+                  errors
+                end).()
+
+      assert [%{register: "H010", field: :items, reason: :invalid_list, path: [:inventories, 0]}] =
+               inventory_errors([inventory("01", %{}, %{vl_inv: 0})])
+    end
+  end
+
   describe "layout selection" do
     defp with_header(changes) do
-      # the E200/E300 periods are checked against the header, which these tests move
-      document = Map.drop(GoldenDocument.build(), [:st_assessments, :difal_assessments])
+      # the E200/E300 and DT_INV dates are checked against the header, which these tests move
+      document =
+        Map.drop(GoldenDocument.build(), [:st_assessments, :difal_assessments, :inventories])
+
       %{document | header: Map.merge(document.header, changes)}
     end
 
@@ -275,7 +535,7 @@ defmodule SpedEfd.FileTest do
       assert "|E200|MG|01012026|31012026|" in lines
       assert "|9900|E200|2|" in lines
       assert "|9900|E316|2|" in lines
-      assert List.last(lines) == "|9999|91|"
+      assert List.last(lines) == "|9999|96|"
     end
 
     test "only the new groups still open block E with IND_MOV 0" do

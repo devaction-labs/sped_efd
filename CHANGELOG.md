@@ -4,6 +4,15 @@
 
 ### Added
 
+- Bloco H (inventory): registers `H005`, `H010`, `H020` and `H030` in layouts 018/019 (Guia Prático 3.1.8) and 020 (Guia
+  3.2.4). Document key `:inventories` (each `H005` with `:items` = `H010`, which take `:icms` = `H020` and `:st_info` =
+  `H030`, both 1:1). `H010` `QTD` has 3 decimals and `VL_UNIT` 6. Block H `IND_MOV` is `0` when it has content; Bloco 9
+  counts include the new registers. Encoded: `DT_INV` not after the `DT_FIN` of `0000` and the two month limit of
+  `MOT_INV` `01`; `H010` required when `VL_INV` > 0 and not allowed when it is zero; `VL_INV` equal to the sum of
+  `VL_ITEM`; `H020` required for `MOT_INV` `03` to `05`; `H030` required for `06` and not allowed for the other motives;
+  `COD_PART` required when `IND_PROP` is `1` or `2`. Same structure in 3.1.8 and 3.2.4. `COD_ITEM`, `UNID` and `COD_PART`
+  are not looked up in block 0.
+
 - Bloco D for CT-e (model 57) and CT-e OS (67): registers `D100`, `D101` (DIFAL/FCP of the transport service) and
   `D190` in layouts 018/019 (Guia Prático 3.1.8) and 020 (Guia 3.2.4). Document key `:transport_documents`, each
   `D100` with `:difal` (`D101`, optional) and `:analytics` (`D190`). `COD_SIT` exceptions encoded as for `C100`;

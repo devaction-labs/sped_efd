@@ -70,6 +70,9 @@ document = %{
                      icms_st: %{..., adjustments: [%{...}]}}],                     # E210 + E220
   difal_assessments: [%{uf: "RJ", dt_ini: ..., dt_fin: ...,                        # E300
                         difal: %{..., obligations: [%{...}]}}],                    # E310 + E316
+  inventories: [%{dt_inv: ~D[2026-01-31], vl_inv: 150, mot_inv: "01",                # H005
+                  items: [%{cod_item: "P1", unid: "UN", qtd: 10, vl_unit: 5, vl_item: 50,
+                            ind_prop: "0", icms: %{...}}]}],                          # H010 + H020
   indicators: %{ind_exp: "N", ...}                                                  # 1010
 }
 
@@ -85,11 +88,11 @@ document = %{
 
 The caller gives content registers only: `0000`, `0005`, `0100`, `0150`, `0190`, `0200`, `C100` (with its `C170` and
 `C190` nested under it), `D100` (CT-e 57 and CT-e OS 67, with its `D101` as `:difal` and `D190` as `:analytics`
-nested under it, key `:transport_documents`), `E100` (with its `E110`), `E200` (with its `E210` and `E220`), `E300` (with its `E310` and `E316`) and `1010`. The library generates every `X001` and `X990`, and Bloco
+nested under it, key `:transport_documents`), `E100` (with its `E110`), `E200` (with its `E210` and `E220`), `E300` (with its `E310` and `E316`), `H005` (with its `H010`, and their `H020`/`H030`, key `:inventories`) and `1010`. The library generates every `X001` and `X990`, and Bloco
 9 (`9001`, one `9900` per register type including `9001`, `9900`, `9990` and `9999`, `9990`, `9999`).
 
-Block order is `0, B, C, D, E, G, H, K, 1, 9`. Block 0 and block 1 are always `IND_MOV = 0`; C, D and E are `0` only
-when they have content. B, G, H and K are always emitted empty (`IND_MOV = 1`). The Guia asks every taxpayer outside the
+Block order is `0, B, C, D, E, G, H, K, 1, 9`. Block 0 and block 1 are always `IND_MOV = 0`; C, D, E and H are `0` only
+when they have content. B, G and K are always emitted empty (`IND_MOV = 1`). The Guia asks every taxpayer outside the
 Distrito Federal for just `B001` and `B990`; Bloco B content (ISS, DF only) is out of scope. Counts follow the Guia:
 `0990` includes `0000`; `9990` includes `9999`.
 
@@ -141,9 +144,28 @@ mandatory flags. The only structural change is `IND_BENEFICIO` in `E220` (field 
 under the changes of the **2027** layout, so it is not in 020. The rest is prose (`COD_SIT` 10 in the validations of
 `E210` and `E310`).
 
+### Bloco H (inventory)
+
+`H005` (`:inventories`) carries its `H010` in `:items`; each `H010` may carry `:icms` (`H020`) and `:st_info` (`H030`),
+both 1:1. `QTD` has 3 decimals and `VL_UNIT` 6 (`H030` values have 6); `COD_PART` is required when `IND_PROP` is `1` or
+`2`. Encoded: `DT_INV` not after the `DT_FIN` of `0000`; a `MOT_INV` `01` inventory not presented after the second month
+after `DT_INV`; `H010` required when `VL_INV` > 0 and not allowed when it is 0; `VL_INV` equal to the sum of the `VL_ITEM`
+(the one place the library adds, because the Guia states the equality); `H020` required on every `H010` when `MOT_INV`
+is `03`, `04` or `05` (optional for `02`, which the Guia limits to the items whose taxation changed); `H030` required
+when `MOT_INV` is `06` and not allowed otherwise.
+Not covered: that `COD_ITEM`, `UNID` and `COD_PART` exist in `0200`/`0190`/`0150`, the `H005` `06` that the Guia asks
+when `C180`/`C181`/`C185`/`C186`/`C330`/`C380`/`C430`/`C480`/`C815`/`C870` exist (those registers are not covered), the
+February `H005` (`01`, 31/12) warning of the PVA, `COD_CTA` (mandatory only for profiles A and B), and that `H020` is
+absent for `MOT_INV` `01` and `06`.
+
+Guia 3.1.8 against 3.2.4 for `H005`, `H010`, `H020` and `H030`: the text and the tables are identical (fields, order,
+size, decimals, mandatory flags), nothing in Bloco H is marked 2027. Both Guias carry an internal inconsistency: the
+summary table of the registers gives `H020` as `1:N` (`1.N` in another table), while the register itself says `1:1`;
+the library follows the register (one `H020` per `H010`).
+
 ## Not in this version
 
-Blocks G, H and K content, D content other than `D100`/`D101`/`D190`, B content, other E registers (`E111`..`E116`, `E230`..`E250`, `E311`..`E313`, `E500`...), `0002`, `0015`, `0175`, `0205` and the other
+Blocks G and K content, D content other than `D100`/`D101`/`D190`, B content, other E registers (`E111`..`E116`, `E230`..`E250`, `E311`..`E313`, `E500`...), `0002`, `0015`, `0175`, `0205` and the other
 child registers of block 0, C registers other than `C100`/`C170`/`C190`, EFD-Contribuições, referential checks between
 registers (does the `COD_PART` of a `C100` exist in `0150`?), tax calculation, signing and transmission.
 

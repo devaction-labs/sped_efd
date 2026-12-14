@@ -7,7 +7,7 @@ defmodule SpedEfd.Layout do
   only the registers phase 1 of this library emits: `0000`, `0001`, `0005`,
   `0100`, `0150`, `0190`, `0200`, `0990`, `C001`, `C100`, `C170`, `C190`,
   `C990`, `D100`, `D101`, `D190`, `E001`, `E100`, `E110`, `E200`, `E210`, `E220`, `E300`, `E310`,
-  `E316`, `E990`, `1001`, `1010`, `1990`, `9001`,
+  `E316`, `E990`, `H005`, `H010`, `H020`, `H030`, `1001`, `1010`, `1990`, `9001`,
   `9900`, `9990`, `9999` and the openers/closers of the blocks B, D, G, H and K.
 
   ## Version table
