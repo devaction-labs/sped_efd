@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Bloco D for CT-e (model 57) and CT-e OS (67): registers `D100`, `D101` (DIFAL/FCP of the transport service) and
+  `D190` in layouts 018/019 (Guia Prático 3.1.8) and 020 (Guia 3.2.4). Document key `:transport_documents`, each
+  `D100` with `:difal` (`D101`, optional) and `:analytics` (`D190`). `COD_SIT` exceptions encoded as for `C100`;
+  `CHV_CTE` and `CHV_CTE_REF` are alphanumeric-capable in 020. Block D `IND_MOV` is `0` when it has content; Bloco 9
+  counts include the new registers. `D500`/`D590`, `D700`/`D750` and the other D registers are not covered.
+
 ## 0.1.0
 
 ### Added

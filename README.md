@@ -39,6 +39,11 @@ Guia 3.1.8 against 3.2.4 for the phase 1 registers: no change in fields, order, 
 accepted as 14 (`CNPJ`) and 44 (`CHV_NFE`) character texts. `COD_SIT` 09 and 10 and `C100` exception 12 start in 2027
 and are not in any supported layout.
 
+Same comparison for `D100`, `D101` and `D190` (Bloco D, CT-e): no change in fields, order, size, decimals, mandatory
+flags or exceptions, except that the type of `CHV_CTE` and `CHV_CTE_REF` (`D100`) is `C`, not `N`, from the 2026
+layout (accepted as 44 character texts there; digits only in 018/019). The Guia 3.2.4 text of `COD_MUN_DEST` adds that
+`9999998` (simplified CT-e) cannot be used from 2027; the library does not check it. `D190` is identical.
+
 ## Usage
 
 ```elixir
@@ -55,6 +60,11 @@ document = %{
       items: [%{num_item: 1, cod_item: "P1", ...}],          # C170
       analytics: [%{cst_icms: "000", cfop: "5102", ...}]}    # C190
   ],
+  transport_documents: [
+    %{ind_oper: "1", ind_emit: "0", cod_mod: "57", cod_sit: "00", ser: "001", num_doc: 4321, ...,
+      difal: %{vl_fcp_uf_dest: 10, vl_icms_uf_dest: 40, vl_icms_uf_rem: 0},   # D101, optional
+      analytics: [%{cst_icms: "000", cfop: "6353", ...}]}                     # D190
+  ],
   assessments: [%{dt_ini: ~D[2026-01-01], dt_fin: ~D[2026-01-31], icms: %{...}}],  # E100 + E110
   indicators: %{ind_exp: "N", ...}                                                  # 1010
 }
@@ -70,11 +80,12 @@ document = %{
 ### What the caller supplies, what the library generates
 
 The caller gives content registers only: `0000`, `0005`, `0100`, `0150`, `0190`, `0200`, `C100` (with its `C170` and
-`C190` nested under it), `E100` (with its `E110`) and `1010`. The library generates every `X001` and `X990`, and Bloco
+`C190` nested under it), `D100` (CT-e 57 and CT-e OS 67, with its `D101` as `:difal` and `D190` as `:analytics`
+nested under it, key `:transport_documents`), `E100` (with its `E110`) and `1010`. The library generates every `X001` and `X990`, and Bloco
 9 (`9001`, one `9900` per register type including `9001`, `9900`, `9990` and `9999`, `9990`, `9999`).
 
-Block order is `0, B, C, D, E, G, H, K, 1, 9`. Block 0 and block 1 are always `IND_MOV = 0`; C and E are `0` only when
-they have content. B, D, G, H and K are always emitted empty (`IND_MOV = 1`). The Guia asks every taxpayer outside the
+Block order is `0, B, C, D, E, G, H, K, 1, 9`. Block 0 and block 1 are always `IND_MOV = 0`; C, D and E are `0` only
+when they have content. B, G, H and K are always emitted empty (`IND_MOV = 1`). The Guia asks every taxpayer outside the
 Distrito Federal for just `B001` and `B990`; Bloco B content (ISS, DF only) is out of scope. Counts follow the Guia:
 `0990` includes `0000`; `9990` includes `9999`.
 
@@ -98,9 +109,18 @@ From the exceptions in the Guia: a document with `COD_SIT` 02, 03, 04 or 05 take
 fields; 00 and 01 require `COD_PART`, `DT_DOC`, `VL_DOC`, `IND_PGTO` and `IND_FRT` and at least one `C190`; 06, 07 and
 08 require `COD_PART` and `DT_DOC` and a `C190`. `C170` is optional.
 
+### D100 rules
+
+Same exceptions as `C100`: `COD_SIT` 02, 03, 04 and 05 take no children (`D190` or `D101`) and only the short list of
+fields (`IND_OPER`, `IND_EMIT`, `COD_MOD`, `COD_SIT`, `SER`, `NUM_DOC`, plus `CHV_CTE` except for 05; `SUB` is
+optional in the layout); 00 and 01 also require `COD_PART`, `DT_DOC`, `VL_DOC`, `IND_FRT`, `VL_SERV` and
+`COD_MUN_ORIG`, and at least one `D190`; 06, 07 and 08 require `COD_PART`, `DT_DOC`, `CHV_CTE` and a `D190`. `D101` is
+optional (the interstate condition of the Guia is not checked). The `COD_PART` of a `D100` is not looked up in `0150`.
+`D110`, `D120`, `D130`..`D197` (other than `D190`), `D500` and `D700` are not covered.
+
 ## Not in this version
 
-Blocks D, G, H and K content, B content, E200/E300 and other E registers, `0002`, `0015`, `0175`, `0205` and the other
+Blocks G, H and K content, D content other than `D100`/`D101`/`D190`, B content, E200/E300 and other E registers, `0002`, `0015`, `0175`, `0205` and the other
 child registers of block 0, C registers other than `C100`/`C170`/`C190`, EFD-Contribuições, referential checks between
 registers (does the `COD_PART` of a `C100` exist in `0150`?), tax calculation, signing and transmission.
 

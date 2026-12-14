@@ -6,7 +6,7 @@
   "version": "3.2.4",
   "updated": "2026-07-30"
  },
- "provenance": "Derived from the 018 file after diffing every phase 1 register between Guia Pratico 3.1.8 and 3.2.4 (fields, order, type, size, decimals, mandatory flags): the only change is the type of CNPJ (0000, 0100, 0150) and CHV_NFE (C100) from N to C from the 2026 layout on (alphanumeric CNPJ), applied here. COD_SIT 09 and 10 and C100 exception 12 apply from 2027 and are not part of this layout. The layout version number (1.x) of 020 is not stated in the sources and is left null.",
+ "provenance": "Derived from the 018 file after diffing every phase 1 register between Guia Pratico 3.1.8 and 3.2.4 (fields, order, type, size, decimals, mandatory flags): the only change is the type of CNPJ (0000, 0100, 0150) and CHV_NFE (C100) from N to C from the 2026 layout on (alphanumeric CNPJ), applied here. COD_SIT 09 and 10 and C100 exception 12 apply from 2027 and are not part of this layout. The layout version number (1.x) of 020 is not stated in the sources and is left null. D100, D101 and D190 added from the Guia 3.2.4 tables; against 3.1.8 the only differences are the type of CHV_CTE and CHV_CTE_REF (D100), N to C, and the text of D100 COD_MUN_DEST (9999998 not allowed from 2027, a rule the library does not check); D190 is identical.",
  "block_order": [
   "0",
   "B",
@@ -1352,6 +1352,371 @@
      "decimals": null,
      "fixed": true,
      "required": true
+    }
+   ]
+  },
+  "D100": {
+   "block": "D",
+   "level": 2,
+   "parent": "D001",
+   "occurrence": "V",
+   "fields": [
+    {
+     "name": "ind_oper",
+     "type": "string",
+     "size": 1,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "ind_emit",
+     "type": "string",
+     "size": 1,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "cod_part",
+     "type": "string",
+     "size": 60,
+     "decimals": null,
+     "fixed": false,
+     "required": false,
+     "required_when": {
+      "field": "cod_sit",
+      "values": [
+       "00",
+       "01",
+       "06",
+       "07",
+       "08"
+      ]
+     }
+    },
+    {
+     "name": "cod_mod",
+     "type": "string",
+     "size": 2,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "cod_sit",
+     "type": "integer",
+     "size": 2,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "ser",
+     "type": "string",
+     "size": 4,
+     "decimals": null,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "sub",
+     "type": "string",
+     "size": 3,
+     "decimals": null,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "num_doc",
+     "type": "integer",
+     "size": 9,
+     "decimals": null,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "chv_cte",
+     "type": "string",
+     "size": 44,
+     "decimals": null,
+     "fixed": true,
+     "required": false,
+     "required_when": {
+      "field": "cod_sit",
+      "values": [
+       "00",
+       "01",
+       "02",
+       "03",
+       "04",
+       "06",
+       "07",
+       "08"
+      ]
+     }
+    },
+    {
+     "name": "dt_doc",
+     "type": "date",
+     "size": 8,
+     "decimals": null,
+     "fixed": true,
+     "required": false,
+     "required_when": {
+      "field": "cod_sit",
+      "values": [
+       "00",
+       "01",
+       "06",
+       "07",
+       "08"
+      ]
+     }
+    },
+    {
+     "name": "dt_a_p",
+     "type": "date",
+     "size": 8,
+     "decimals": null,
+     "fixed": true,
+     "required": false
+    },
+    {
+     "name": "tp_cte",
+     "type": "integer",
+     "size": 1,
+     "decimals": null,
+     "fixed": true,
+     "required": false
+    },
+    {
+     "name": "chv_cte_ref",
+     "type": "string",
+     "size": 44,
+     "decimals": null,
+     "fixed": true,
+     "required": false
+    },
+    {
+     "name": "vl_doc",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": false,
+     "required_when": {
+      "field": "cod_sit",
+      "values": [
+       "00",
+       "01"
+      ]
+     }
+    },
+    {
+     "name": "vl_desc",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "ind_frt",
+     "type": "string",
+     "size": 1,
+     "decimals": null,
+     "fixed": true,
+     "required": false,
+     "required_when": {
+      "field": "cod_sit",
+      "values": [
+       "00",
+       "01"
+      ]
+     }
+    },
+    {
+     "name": "vl_serv",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": false,
+     "required_when": {
+      "field": "cod_sit",
+      "values": [
+       "00",
+       "01"
+      ]
+     }
+    },
+    {
+     "name": "vl_bc_icms",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "vl_icms",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "vl_nt",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "cod_inf",
+     "type": "string",
+     "size": 6,
+     "decimals": null,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "cod_cta",
+     "type": "string",
+     "size": null,
+     "decimals": null,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "cod_mun_orig",
+     "type": "integer",
+     "size": 7,
+     "decimals": null,
+     "fixed": true,
+     "required": false,
+     "required_when": {
+      "field": "cod_sit",
+      "values": [
+       "00",
+       "01"
+      ]
+     }
+    },
+    {
+     "name": "cod_mun_dest",
+     "type": "integer",
+     "size": 7,
+     "decimals": null,
+     "fixed": true,
+     "required": false
+    }
+   ]
+  },
+  "D101": {
+   "block": "D",
+   "level": 3,
+   "parent": "D100",
+   "occurrence": "1:1",
+   "fields": [
+    {
+     "name": "vl_fcp_uf_dest",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_icms_uf_dest",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_icms_uf_rem",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    }
+   ]
+  },
+  "D190": {
+   "block": "D",
+   "level": 3,
+   "parent": "D100",
+   "occurrence": "1:N",
+   "fields": [
+    {
+     "name": "cst_icms",
+     "type": "integer",
+     "size": 3,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "cfop",
+     "type": "integer",
+     "size": 4,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "aliq_icms",
+     "type": "decimal",
+     "size": 6,
+     "decimals": 2,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "vl_opr",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_bc_icms",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_icms",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "vl_red_bc",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "cod_obs",
+     "type": "string",
+     "size": 6,
+     "decimals": null,
+     "fixed": false,
+     "required": false
     }
    ]
   },

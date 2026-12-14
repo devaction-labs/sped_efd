@@ -24,12 +24,12 @@ defmodule SpedEfd.FileTest do
 
     test "Bloco 9 counts and 9999 total" do
       assert {:ok, lines} = SpedEfd.File.lines(GoldenDocument.build())
-      assert length(lines) == 67
-      assert List.last(lines) == "|9999|67|"
-      assert "|9990|37|" in lines
+      assert length(lines) == 73
+      assert List.last(lines) == "|9999|73|"
+      assert "|9990|40|" in lines
 
       block_9 = Enum.filter(lines, &String.starts_with?(&1, "|9"))
-      assert length(block_9) == 37
+      assert length(block_9) == 40
 
       totals =
         for "|9900|" <> rest <- lines, into: %{} do
@@ -37,10 +37,11 @@ defmodule SpedEfd.FileTest do
           {code, String.to_integer(count)}
         end
 
-      assert map_size(totals) == 34
-      assert totals["9900"] == 34
+      assert map_size(totals) == 37
+      assert totals["9900"] == 37
       assert totals["9001"] == 1 and totals["9990"] == 1 and totals["9999"] == 1
       assert totals["C100"] == 1 and totals["C170"] == 1 and totals["C190"] == 1
+      assert totals["D100"] == 1 and totals["D101"] == 1 and totals["D190"] == 1
 
       for {code, count} <- totals do
         assert Enum.count(codes(lines), &(&1 == code)) == count
@@ -51,6 +52,7 @@ defmodule SpedEfd.FileTest do
       assert {:ok, lines} = SpedEfd.File.lines(GoldenDocument.build())
       assert "|0990|8|" in lines
       assert "|C990|5|" in lines
+      assert "|D990|5|" in lines
       assert "|E990|4|" in lines
       assert "|1990|3|" in lines
       assert "|B990|2|" in lines
@@ -69,6 +71,93 @@ defmodule SpedEfd.FileTest do
 
       cs = lines |> codes() |> Enum.filter(&String.starts_with?(&1, "C"))
       assert cs == ~w(C001 C100 C170 C190 C990)
+
+      ds = lines |> codes() |> Enum.filter(&String.starts_with?(&1, "D"))
+      assert ds == ~w(D001 D100 D101 D190 D990)
+      assert "|D001|0|" in lines
+    end
+  end
+
+  describe "block D" do
+    test "no transport documents: D is opener + closer with IND_MOV 1" do
+      document = Map.delete(GoldenDocument.build(), :transport_documents)
+      assert {:ok, lines} = SpedEfd.File.lines(document)
+      assert ["|D001|1|", "|D990|2|"] = Enum.filter(lines, &String.starts_with?(&1, "|D"))
+    end
+
+    test "the CT-e of the golden file keeps its alphanumeric-capable key in 020" do
+      document = GoldenDocument.build()
+      [d100] = document.transport_documents
+      key = "12ABC34501DE35" <> String.duplicate("0", 30)
+
+      assert {:ok, lines} =
+               SpedEfd.File.lines(%{document | transport_documents: [%{d100 | chv_cte: key}]})
+
+      assert Enum.any?(lines, &String.contains?(&1, "|" <> key <> "|"))
+    end
+
+    test "D190 is required for a normal document, children are forbidden for a cancelled one" do
+      document = GoldenDocument.build()
+      [d100] = document.transport_documents
+
+      assert {:error,
+              [
+                %{
+                  register: "D100",
+                  field: :analytics,
+                  reason: {:required_child, "D190"},
+                  path: [:transport_documents, 0]
+                }
+              ]} =
+               SpedEfd.build(%{
+                 document
+                 | transport_documents: [Map.delete(d100, :analytics)]
+               })
+
+      cancelled = %{
+        ind_oper: "1",
+        ind_emit: "0",
+        cod_mod: "67",
+        cod_sit: "02",
+        ser: "000",
+        num_doc: 9,
+        chv_cte: String.duplicate("1", 44)
+      }
+
+      for children <- [%{analytics: d100.analytics}, %{difal: d100.difal}] do
+        assert {:error,
+                [%{register: "D100", field: :cod_sit, reason: {:children_not_allowed, "02"}}]} =
+                 SpedEfd.build(%{
+                   document
+                   | transport_documents: [Map.merge(cancelled, children)]
+                 })
+      end
+
+      assert {:ok, lines} = SpedEfd.File.lines(%{document | transport_documents: [cancelled]})
+      assert Enum.any?(lines, &String.starts_with?(&1, "|D100|1|0||67|02|000||9|"))
+    end
+
+    test "D101 is optional and its errors carry their path" do
+      document = GoldenDocument.build()
+      [d100] = document.transport_documents
+
+      assert {:ok, lines} =
+               SpedEfd.File.lines(%{document | transport_documents: [Map.delete(d100, :difal)]})
+
+      assert ["D001", "D100", "D190", "D990"] ==
+               lines |> codes() |> Enum.filter(&String.starts_with?(&1, "D"))
+
+      bad = %{d100 | difal: Map.delete(d100.difal, :vl_icms_uf_dest)}
+
+      assert {:error,
+              [
+                %{
+                  register: "D101",
+                  field: :vl_icms_uf_dest,
+                  reason: :required,
+                  path: [:transport_documents, 0, :difal]
+                }
+              ]} = SpedEfd.build(%{document | transport_documents: [bad]})
     end
   end
 

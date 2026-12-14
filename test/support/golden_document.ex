@@ -127,12 +127,52 @@ defmodule SpedEfd.GoldenDocument do
           ]
         }
       ],
+      transport_documents: [
+        %{
+          ind_oper: "1",
+          ind_emit: "0",
+          cod_part: "CLI001",
+          cod_mod: "57",
+          cod_sit: "00",
+          ser: "001",
+          num_doc: 4321,
+          chv_cte: "35260111222333000181570010000043211000043211",
+          dt_doc: ~D[2026-01-20],
+          dt_a_p: ~D[2026-01-20],
+          tp_cte: 0,
+          vl_doc: Decimal.new("500.00"),
+          vl_desc: 0,
+          ind_frt: "1",
+          vl_serv: Decimal.new("500.00"),
+          vl_bc_icms: Decimal.new("500.00"),
+          vl_icms: Decimal.new("60.00"),
+          vl_nt: 0,
+          cod_mun_orig: 3_550_308,
+          cod_mun_dest: 3_304_557,
+          difal: %{
+            vl_fcp_uf_dest: Decimal.new("10.00"),
+            vl_icms_uf_dest: Decimal.new("40.00"),
+            vl_icms_uf_rem: 0
+          },
+          analytics: [
+            %{
+              cst_icms: "000",
+              cfop: "6353",
+              aliq_icms: Decimal.new("12"),
+              vl_opr: Decimal.new("500.00"),
+              vl_bc_icms: Decimal.new("500.00"),
+              vl_icms: Decimal.new("60.00"),
+              vl_red_bc: 0
+            }
+          ]
+        }
+      ],
       assessments: [
         %{
           dt_ini: ~D[2026-01-01],
           dt_fin: ~D[2026-01-31],
           icms: %{
-            vl_tot_debitos: Decimal.new("180.00"),
+            vl_tot_debitos: Decimal.new("240.00"),
             vl_aj_debitos: 0,
             vl_tot_aj_debitos: 0,
             vl_estornos_cred: 0,
@@ -141,9 +181,9 @@ defmodule SpedEfd.GoldenDocument do
             vl_tot_aj_creditos: 0,
             vl_estornos_deb: 0,
             vl_sld_credor_ant: 0,
-            vl_sld_apurado: Decimal.new("180.00"),
+            vl_sld_apurado: Decimal.new("240.00"),
             vl_tot_ded: 0,
-            vl_icms_recolher: Decimal.new("180.00"),
+            vl_icms_recolher: Decimal.new("240.00"),
             vl_sld_credor_transportar: 0,
             deb_esp: 0
           }

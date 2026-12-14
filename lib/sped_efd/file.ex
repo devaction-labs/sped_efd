@@ -20,6 +20,11 @@ defmodule SpedEfd.File do
             items: [%{...}],             # C170, under their C100
             analytics: [%{...}]}         # C190, under their C100
         ],
+        transport_documents: [           # D100 (CT-e 57, CT-e OS 67, ...)
+          %{...d100 fields...,
+            difal: %{...},               # D101, optional, 1:1 under its D100
+            analytics: [%{...}]}         # D190, under their D100
+        ],
         assessments: [                   # E100
           %{dt_ini: ..., dt_fin: ...,
             icms: %{...}}                # E110, required under each E100
@@ -45,9 +50,11 @@ defmodule SpedEfd.File do
   Order is `0, B, C, D, E, G, H, K, 1, 9`. `IND_MOV` of the openers: block 0
   and block 1 are always `0` (`0000` and `1010` are mandatory); block C is `0`
   when `:documents` is not empty, block E when `:assessments` is not empty, and
-  `1` otherwise; blocks B, D, G, H and K are always emitted empty with
-  `IND_MOV = 1` (the Guia asks every taxpayer outside the Distrito Federal for
-  just `B001` and `B990`; D, G, H and K are out of scope of this version).
+  `1` otherwise; block D is `0` when `:transport_documents` is not empty and `1`
+  otherwise; blocks B, G, H and K are always emitted empty with `IND_MOV = 1`
+  (the Guia asks every taxpayer outside the Distrito Federal for just `B001` and
+  `B990`; G, H and K are out of scope of this version, and so are the communication
+  and telecommunication registers of block D, D500 and D700).
 
   The counts follow the Guia: the total of block 0 includes `0000`, the total of
   block 9 includes `9999`, and `9900` totals every register of the file
@@ -60,6 +67,15 @@ defmodule SpedEfd.File do
   `06`, `07` or `08` takes at least one `C190`. A `C170` is optional (own NF-e
   usually go without).
 
+  ## D100 children
+
+  Same exceptions as C100 (Guia, D100 exceptions 1 to 4): a document whose
+  `COD_SIT` is `02`, `03`, `04` or `05` takes no children (neither `D190` nor
+  `D101`), and one whose `COD_SIT` is `00`, `01`, `06`, `07` or `08` takes at least
+  one `D190`. `D101` (`:difal`, a single map) is optional; the library does not
+  check the interstate condition of the Guia (it depends on `COD_MUN_ORIG` and
+  `COD_MUN_DEST`). Lines come out as `D100`, `D101`, `D190`.
+
   ## Errors
 
   `{:error, errors}` lists every problem, each
@@ -69,7 +85,7 @@ defmodule SpedEfd.File do
 
   alias SpedEfd.{Field, Layout, Register}
 
-  @document_keys ~w(header company accountant participants units items documents assessments indicators)a
+  @document_keys ~w(header company accountant participants units items documents transport_documents assessments indicators)a
   @closer_fields %{
     "0" => :qtd_lin_0,
     "B" => :qtd_lin_b,
@@ -213,7 +229,7 @@ defmodule SpedEfd.File do
       |> block_0(cv, document)
       |> simple_block("B", 1)
       |> block_c(cv, document)
-      |> simple_block("D", 1)
+      |> block_d(cv, document)
       |> block_e(cv, document)
       |> simple_block("G", 1)
       |> simple_block("H", 1)
@@ -252,6 +268,11 @@ defmodule SpedEfd.File do
   defp block_c({blocks, errors}, cv, document) do
     {body, errors} = documents(cv, errors, Map.get(document, :documents))
     {[{"C", if(body == [], do: 1, else: 0), [], body} | blocks], errors}
+  end
+
+  defp block_d({blocks, errors}, cv, document) do
+    {body, errors} = transport_documents(cv, errors, Map.get(document, :transport_documents))
+    {[{"D", if(body == [], do: 1, else: 0), [], body} | blocks], errors}
   end
 
   defp block_e({blocks, errors}, cv, document) do
@@ -365,7 +386,7 @@ defmodule SpedEfd.File do
   end
 
   defp child_rules(cv, errors, document, items, analytics, path) do
-    case cod_sit(cv, document) do
+    case cod_sit(cv, "C100", document) do
       sit when sit in @no_children_sit ->
         if items == [] and analytics == [] do
           errors
@@ -391,12 +412,71 @@ defmodule SpedEfd.File do
     end
   end
 
-  defp cod_sit(cv, document) do
-    spec = Enum.find(Layout.fields(cv, "C100"), &(&1.name == :cod_sit))
+  defp cod_sit(cv, code, document) do
+    spec = Enum.find(Layout.fields(cv, code), &(&1.name == :cod_sit))
 
     case Field.format(spec, Register.fetch(document, spec), required: false) do
       {:ok, text} -> text
       {:error, _} -> nil
+    end
+  end
+
+  # -- D100 with its D101 and D190 ---------------------------------------------------
+
+  defp transport_documents(_cv, errors, nil), do: {[], errors}
+
+  defp transport_documents(cv, errors, list) when is_list(list) do
+    list
+    |> Enum.with_index()
+    |> Enum.reduce({[], errors}, fn {document, index}, {lines, errors} ->
+      {doc_lines, errors} = d100(cv, errors, document, [:transport_documents, index])
+      {lines ++ doc_lines, errors}
+    end)
+  end
+
+  defp transport_documents(_cv, errors, _other) do
+    {[],
+     [%{register: "D100", field: :transport_documents, reason: :invalid_list, path: []} | errors]}
+  end
+
+  defp d100(cv, errors, document, path) when is_map(document) do
+    {difal, document} = Map.pop(document, :difal)
+    {analytics, document} = pop_children(document, :analytics)
+
+    {parent, errors} = emit(cv, {[], errors}, "D100", document, path)
+    errors = d100_child_rules(cv, errors, document, difal, analytics, path)
+
+    {d101, errors} = optional(cv, errors, "D101", difal, path ++ [:difal])
+    {d190, errors} = many_at(cv, errors, "D190", analytics, path ++ [:analytics])
+    {parent ++ d101 ++ d190, errors}
+  end
+
+  defp d100(cv, errors, document, path), do: emit(cv, {[], errors}, "D100", document, path)
+
+  defp d100_child_rules(cv, errors, document, difal, analytics, path) do
+    case cod_sit(cv, "D100", document) do
+      sit when sit in @no_children_sit ->
+        if is_nil(difal) and analytics == [] do
+          errors
+        else
+          [
+            %{register: "D100", field: :cod_sit, reason: {:children_not_allowed, sit}, path: path}
+            | errors
+          ]
+        end
+
+      sit when sit in @with_analytics_sit ->
+        if is_list(analytics) and analytics != [] do
+          errors
+        else
+          [
+            %{register: "D100", field: :analytics, reason: {:required_child, "D190"}, path: path}
+            | errors
+          ]
+        end
+
+      _ ->
+        errors
     end
   end
 
