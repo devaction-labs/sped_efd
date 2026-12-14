@@ -109,6 +109,101 @@ defmodule SpedEfd.RegisterTest do
     assert Enum.sort(Enum.map(errs, & &1.field)) == [:cod_part, :dt_doc]
   end
 
+  describe "C100 of an NFC-e (COD_MOD 65, Guia exception 9)" do
+    @nfce_forbidden ~w(cod_part vl_bc_icms_st vl_icms_st vl_ipi vl_pis vl_cofins vl_pis_st vl_cofins_st)a
+
+    defp nfce do
+      %{
+        ind_oper: "1",
+        ind_emit: "0",
+        cod_mod: "65",
+        cod_sit: "00",
+        ser: "1",
+        num_doc: 77,
+        chv_nfe: String.duplicate("1", 44),
+        dt_doc: ~D[2026-01-15],
+        vl_doc: Decimal.new("50.00"),
+        ind_pgto: "0",
+        ind_frt: "9",
+        vl_bc_icms: Decimal.new("50.00"),
+        vl_icms: Decimal.new("9.00")
+      }
+    end
+
+    test "COD_PART is not required and the line is built without it" do
+      for cod_ver <- ["018", "019", "020"], cod_sit <- ["00", "01"] do
+        assert {:ok, line} = Register.build(cod_ver, "C100", %{nfce() | cod_sit: cod_sit})
+        assert String.starts_with?(line, "|C100|1|0||65|#{cod_sit}|1|77|")
+      end
+    end
+
+    test "COD_PART is rejected when filled" do
+      for cod_ver <- ["018", "020"] do
+        assert [
+                 %{
+                   register: "C100",
+                   field: :cod_part,
+                   reason: {:not_allowed_when, {:cod_mod, "65"}}
+                 }
+               ] =
+                 "C100" |> build(Map.put(nfce(), :cod_part, "CLI001"), cod_ver) |> errors()
+      end
+    end
+
+    test "each field the Guia lists is rejected when filled, zero included" do
+      for field <- @nfce_forbidden, value <- [Decimal.new("1.00"), 0], field != :cod_part do
+        assert [%{field: ^field, reason: {:not_allowed_when, {:cod_mod, "65"}}}] =
+                 "C100" |> build(Map.put(nfce(), field, value)) |> errors()
+      end
+
+      errs =
+        "C100"
+        |> build(Map.merge(nfce(), Map.new(@nfce_forbidden -- [:cod_part], &{&1, 1})))
+        |> errors()
+
+      assert Enum.sort(Enum.map(errs, & &1.field)) == Enum.sort(@nfce_forbidden -- [:cod_part])
+    end
+
+    test "the other fields keep their rules (VL_DOC, DT_DOC, IND_PGTO, IND_FRT stay required)" do
+      errs =
+        "C100" |> build(Map.drop(nfce(), [:vl_doc, :dt_doc, :ind_pgto, :ind_frt])) |> errors()
+
+      assert Enum.sort(Enum.map(errs, & &1.field)) == [:dt_doc, :ind_frt, :ind_pgto, :vl_doc]
+
+      assert {:ok, _} =
+               Register.build("020", "C100", Map.merge(nfce(), %{vl_desc: 0, vl_pis: nil}))
+    end
+
+    test "other models keep COD_PART required for COD_SIT 00, 01, 06, 07, 08 and allowed" do
+      for cod_mod <- ["01", "1B", "04", "55"], cod_sit <- ["00", "01"] do
+        values = %{nfce() | cod_mod: cod_mod, cod_sit: cod_sit}
+        assert [%{field: :cod_part, reason: :required}] = "C100" |> build(values) |> errors()
+
+        assert {:ok, _} =
+                 Register.build("020", "C100", Map.merge(values, %{cod_part: "X", vl_ipi: 0}))
+      end
+
+      for cod_sit <- ["06", "07", "08"] do
+        values = %{nfce() | cod_mod: "55", cod_sit: cod_sit}
+        assert [%{field: :cod_part, reason: :required}] = "C100" |> build(values) |> errors()
+      end
+    end
+
+    test "a cancelled NFC-e (COD_SIT 02) still builds" do
+      cancelled = %{
+        ind_oper: "1",
+        ind_emit: "0",
+        cod_mod: "65",
+        cod_sit: "02",
+        ser: "1",
+        num_doc: 5,
+        chv_nfe: String.duplicate("1", 44)
+      }
+
+      assert {:ok, _} = Register.build("020", "C100", cancelled)
+    end
+  end
+
   describe "D100" do
     defp cancelled_cte do
       %{
@@ -522,9 +617,12 @@ defmodule SpedEfd.RegisterTest do
       assert length(SpedEfd.Layout.fields(cod_ver, "D101")) == 3
       assert length(SpedEfd.Layout.fields(cod_ver, "D190")) == 8
       assert length(SpedEfd.Layout.fields(cod_ver, "E110")) == 14
+      assert length(SpedEfd.Layout.fields(cod_ver, "E111")) == 3
+      assert length(SpedEfd.Layout.fields(cod_ver, "E116")) == 9
       assert length(SpedEfd.Layout.fields(cod_ver, "E200")) == 3
       assert length(SpedEfd.Layout.fields(cod_ver, "E210")) == 14
       assert length(SpedEfd.Layout.fields(cod_ver, "E220")) == 3
+      assert length(SpedEfd.Layout.fields(cod_ver, "E250")) == 9
       assert length(SpedEfd.Layout.fields(cod_ver, "E300")) == 3
       assert length(SpedEfd.Layout.fields(cod_ver, "E310")) == 21
       assert length(SpedEfd.Layout.fields(cod_ver, "E316")) == 9

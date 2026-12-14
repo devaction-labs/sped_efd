@@ -223,18 +223,34 @@ defmodule SpedEfd.GoldenDocument do
           icms: %{
             vl_tot_debitos: Decimal.new("264.00"),
             vl_aj_debitos: 0,
-            vl_tot_aj_debitos: 0,
+            vl_tot_aj_debitos: Decimal.new("10.00"),
             vl_estornos_cred: 0,
             vl_tot_creditos: 0,
             vl_aj_creditos: 0,
             vl_tot_aj_creditos: 0,
             vl_estornos_deb: 0,
             vl_sld_credor_ant: 0,
-            vl_sld_apurado: Decimal.new("264.00"),
+            vl_sld_apurado: Decimal.new("274.00"),
             vl_tot_ded: 0,
-            vl_icms_recolher: Decimal.new("264.00"),
+            vl_icms_recolher: Decimal.new("274.00"),
             vl_sld_credor_transportar: 0,
-            deb_esp: 0
+            deb_esp: 0,
+            adjustments: [
+              %{
+                cod_aj_apur: "SP000001",
+                descr_compl_aj: "Outros debitos",
+                vl_aj_apur: Decimal.new("10.00")
+              }
+            ],
+            obligations: [
+              %{
+                cod_or: "000",
+                vl_or: Decimal.new("274.00"),
+                dt_vcto: ~D[2026-02-10],
+                cod_rec: "046-2",
+                mes_ref: "012026"
+              }
+            ]
           }
         }
       ],
@@ -263,6 +279,15 @@ defmodule SpedEfd.GoldenDocument do
                 cod_aj_apur: "RJ100001",
                 descr_compl_aj: "Outros debitos ST",
                 vl_aj_apur: Decimal.new("20.00")
+              }
+            ],
+            obligations: [
+              %{
+                cod_or: "001",
+                vl_or: Decimal.new("120.00"),
+                dt_vcto: ~D[2026-02-10],
+                cod_rec: "100050",
+                mes_ref: "012026"
               }
             ]
           }

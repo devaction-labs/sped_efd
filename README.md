@@ -10,7 +10,7 @@ the `E110` values, the `C190` totals and everything else come from the caller, a
 ```elixir
 def deps do
   [
-    {:sped_efd, "~> 0.1.0"}
+    {:sped_efd, "~> 0.1.1"}
   ]
 end
 ```
@@ -24,7 +24,7 @@ Requires Elixir 1.20 or later. The only runtime dependency is `decimal`.
 | 0 | `0000`, `0005`, `0100`, `0150`, `0190`, `0200` | `:header`, `:company`, `:accountant`, `:participants`, `:units`, `:items` |
 | C | `C100` > `C101`, `C170`, `C190` | `:documents` (each with `:difal`, `:items`, `:analytics`) |
 | D | `D100` > `D101`, `D190` | `:transport_documents` (each with `:difal`, `:analytics`) |
-| E | `E100` > `E110`; `E200` > `E210` > `E220`; `E300` > `E310` > `E316` | `:assessments`, `:st_assessments`, `:difal_assessments` |
+| E | `E100` > `E110` > `E111`, `E116`; `E200` > `E210` > `E220`, `E250`; `E300` > `E310` > `E316` | `:assessments`, `:st_assessments`, `:difal_assessments` |
 | H | `H005` > `H010` > `H020`, `H030` | `:inventories` |
 | 1 | `1010` | `:indicators` |
 | 9 | `9001`, `9900`, `9990`, `9999`, generated | none |
@@ -117,7 +117,7 @@ documented in `SpedEfd.File`.
 
 The caller gives content registers only: `0000`, `0005`, `0100`, `0150`, `0190`, `0200`, `C100` (with its `C101` as `:difal`, `C170` and
 `C190` nested under it), `D100` (CT-e 57 and CT-e OS 67, with its `D101` as `:difal` and `D190` as `:analytics`
-nested under it, key `:transport_documents`), `E100` (with its `E110`), `E200` (with its `E210` and `E220`), `E300` (with its `E310` and `E316`), `H005` (with its `H010`, and their `H020`/`H030`, key `:inventories`) and `1010`. The library generates every `X001` and `X990`, and Bloco
+nested under it, key `:transport_documents`), `E100` (with its `E110`, and the `E111`/`E116` of the `E110`), `E200` (with its `E210`, and the `E220`/`E250` of the `E210`), `E300` (with its `E310` and `E316`), `H005` (with its `H010`, and their `H020`/`H030`, key `:inventories`) and `1010`. The library generates every `X001` and `X990`, and Bloco
 9 (`9001`, one `9900` per register type including `9001`, `9900`, `9990` and `9999`, `9990`, `9999`).
 
 Block order is `0, B, C, D, E, G, H, K, 1, 9`. Block 0 and block 1 are always `IND_MOV = 0`; C, D, E and H are `0` only
@@ -155,7 +155,11 @@ Distrito Federal for just `B001` and `B990`; Bloco B content (ISS, DF only) is o
 
 From the exceptions in the Guia: a document with `COD_SIT` 02, 03, 04 or 05 takes no children and only the short list of
 fields; 00 and 01 require `COD_PART`, `DT_DOC`, `VL_DOC`, `IND_PGTO` and `IND_FRT` and at least one `C190`; 06, 07 and
-08 require `COD_PART` and `DT_DOC` and a `C190`. `C170` is optional. `C101`
+08 require `COD_PART` and `DT_DOC` and a `C190`. `C170` is optional. **NFC-e (`COD_MOD` 65, Guia exception 9 and field
+04)**: `COD_PART` is not required and is rejected when filled, and so are `VL_BC_ICMS_ST`, `VL_ICMS_ST`, `VL_IPI`, `VL_PIS`,
+`VL_COFINS`, `VL_PIS_ST` and `VL_COFINS_ST` (error `{:not_allowed_when, {:cod_mod, "65"}}`; a zero counts as filled).
+The text is identical in Guia 3.1.8 and 3.2.4. `C170` is not rejected for an NFC-e (the Guia says "via de regra" only
+`C100` and `C190`); `C195`/`C197` are not covered. `C101`
 (`:difal`, a single map: `VL_FCP_UF_DEST`, `VL_ICMS_UF_DEST`, `VL_ICMS_UF_REM`, all mandatory) is optional and, like
 the other children, not allowed for `COD_SIT` 02 to 05; the Guia conditions (NF-e 55, interstate sale to a consumer who is
 not an ICMS taxpayer) are not checked. Lines come out as `C100`, `C101`, `C170`..., `C190`...; `C101` is identical in
@@ -170,23 +174,27 @@ optional in the layout); 00 and 01 also require `COD_PART`, `DT_DOC`, `VL_DOC`, 
 optional (the interstate condition of the Guia is not checked). The `COD_PART` of a `D100` is not looked up in `0150`.
 `D110`, `D120`, `D130`..`D197` (other than `D190`), `D500` and `D700` are not covered.
 
-### E200 and E300 groups
+### Bloco E groups
 
-Bloco E carries the `E100` group, then the `E200` group (ICMS-ST apuração, one per UF where ST applies, key
-`:st_assessments`), then the `E300` group (FCP and DIFAL apuração, EC 87/15, one per UF, key `:difal_assessments`).
-`E210` (`:icms_st`) and `E310` (`:difal`) are required under their parent; `E220` (`:adjustments`, inside the `E210`
-map) is optional; `E316` (`:obligations`, inside the `E310` map) is required when `VL_RECOL_DIFAL + DEB_ESP_DIFAL +
-VL_RECOL_FCP + DEB_ESP_FCP` is greater than zero. The `E310` is the form valid from 2017 (22 fields, `IND_MOV_FCP_DIFAL`).
+Bloco E carries the `E100` group (`E100`, `E110`, `E111`..., `E116`...), then the `E200` group (ICMS-ST apuração, one per
+UF where ST applies, key `:st_assessments`; `E200`, `E210`, `E220`..., `E250`...), then the `E300` group (FCP and DIFAL apuração, EC 87/15, one per UF, key `:difal_assessments`).
+`E110` (`:icms`), `E210` (`:icms_st`) and `E310` (`:difal`) are required under their parent. `E111` (`:adjustments`,
+inside the `E110` map) and `E220` (`:adjustments`, inside the `E210` map) are optional. `E116` (`:obligations`, inside
+the `E110` map) is required when `VL_ICMS_RECOLHER + DEB_ESP` is greater than zero, `E250` (`:obligations`, inside the
+`E210` map) when `VL_ICMS_RECOL_ST + DEB_ESP_ST` is greater than zero, and `E316` (`:obligations`, inside the `E310`
+map) when `VL_RECOL_DIFAL + DEB_ESP_DIFAL + VL_RECOL_FCP + DEB_ESP_FCP` is greater than zero (the Guia says the
+`VL_OR` of each add up to those amounts). The `E310` is the form valid from 2017 (22 fields, `IND_MOV_FCP_DIFAL`).
 The dates of `E200`/`E300` must lie inside the period of `0000` and `DT_INI` may not be after `DT_FIN`.
 
 The caller supplies the totals: `E210` is not cross-checked against `C190`/`E220`, `E310` is not cross-checked against
-`C101`/`D101`/`E311`, and the sum of the `E316` is not compared with the `E310`. Not covered either: the contiguity of the
-periods of a UF, the presence of the `E200`/`E300` when documents call for it, `E230`, `E240`, `E250`, `E311`, `E312`
+`C101`/`D101`/`E311`, and the sum of the `E116`/`E250`/`E316` is not compared with the `E110`/`E210`/`E310`. Not covered either: the contiguity of the
+periods of a UF, the presence of the `E200`/`E300` when documents call for it, `E112`, `E113`, `E230`, `E240`, `E311`, `E312`
 and `E313`.
 
-Guia 3.1.8 against 3.2.4 for `E200`, `E210`, `E220`, `E300`, `E310` and `E316`: same fields, order, size, decimals and
-mandatory flags. The only structural change is `IND_BENEFICIO` in `E220` (field 05, mandatory), which the Guia 3.2.4 lists
-under the changes of the **2027** layout, so it is not in 020. The rest is prose (`COD_SIT` 10 in the validations of
+Guia 3.1.8 against 3.2.4 for `E111`, `E116`, `E200`, `E210`, `E220`, `E250`, `E300`, `E310` and `E316`: same fields, order,
+size, decimals and mandatory flags. The only structural change is `IND_BENEFICIO` in `E111` and `E220` (field 05,
+mandatory), which the Guia 3.2.4 lists under the changes of the **2027** layout, so it is in neither 018/019 nor 020.
+`E111` has `COD_AJ_APUR`, `DESCR_COMPL_AJ` and `VL_AJ_APUR`; `E116` and `E250` have the nine fields of `E316`. The rest is prose (`COD_SIT` 10 in the validations of
 `E210` and `E310`).
 
 ### Bloco H (inventory)
@@ -210,7 +218,7 @@ the library follows the register (one `H020` per `H010`).
 
 ## Not in this version
 
-Blocks G and K content, D content other than `D100`/`D101`/`D190`, B content, other E registers (`E111`..`E116`, `E230`..`E250`, `E311`..`E313`, `E500`...), `0002`, `0015`, `0175`, `0205` and the other
+Blocks G and K content, D content other than `D100`/`D101`/`D190`, B content, other E registers (`E112`, `E113`, `E230`, `E240`, `E311`..`E313`, `E500`...), `0002`, `0015`, `0175`, `0205` and the other
 child registers of block 0, C registers other than `C100`/`C101`/`C170`/`C190`, EFD-Contribuições, referential checks between
 registers (does the `COD_PART` of a `C100` exist in `0150`?), tax calculation, signing and transmission.
 

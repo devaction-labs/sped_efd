@@ -19,6 +19,8 @@ defmodule SpedEfd.Register do
       `:date`, `:string`)
     * `{:too_many_decimals, n}`, `:negative`, `{:unsupported_char, codepoint}` -
       see `SpedEfd.Field`
+    * `{:not_allowed_when, {field, value}}` - a field the Guia says must not be
+      filled for that `field` value (`COD_PART` for `COD_MOD` 65)
     * `:unknown_field` - a key that is not a field of the register
     * `{:exactly_one_of, fields}` - e.g. `0000` takes `CNPJ` or `CPF`, not both
       or neither
@@ -29,7 +31,10 @@ defmodule SpedEfd.Register do
   A field is required when the layout marks it `O` (always filled). A few `C100`
   fields are required only for the situations whose `COD_SIT` the Guia lists
   (the fields of cancelled documents stay empty); the layout records that as
-  `required_when`.
+  `required_when`, a list of conditions that must all hold (for `COD_PART`: the
+  `COD_SIT` is one of 00, 01, 06, 07, 08 and the `COD_MOD` is not 65). The
+  opposite is `forbidden_when`: the NFC-e (`COD_MOD` 65) fields the Guia says
+  "must not be filled" are rejected when they have a value (zero included).
   """
 
   alias SpedEfd.{Field, Layout}
@@ -68,6 +73,7 @@ defmodule SpedEfd.Register do
     errors =
       unknown ++
         for({name, {:error, reason}} <- results, do: error(spec, name, reason)) ++
+        forbidden_errors(spec, results, values) ++
         exclusivity_errors(spec, results)
 
     case errors do
@@ -111,12 +117,41 @@ defmodule SpedEfd.Register do
   defp required?(_spec, %FieldSpec{required?: true}, _values), do: true
   defp required?(_spec, %FieldSpec{required_when: nil}, _values), do: false
 
-  defp required?(spec, %FieldSpec{required_when: {dependency, accepted}}, values) do
+  defp required?(spec, %FieldSpec{required_when: conditions}, values),
+    do: conditions_hold?(spec, conditions, values)
+
+  # A field that "must not be filled" (forbidden_when) is an error when the
+  # conditions hold and the field has a value (a zero counts as filled).
+  defp forbidden_errors(spec, results, values) do
+    for %FieldSpec{forbidden_when: [_ | _] = conditions, name: name} <- spec.fields,
+        {:ok, text} when text != "" <- [Keyword.get(results, name)],
+        conditions_hold?(spec, conditions, values) do
+      error(spec, name, {:not_allowed_when, forbidden_condition(spec, conditions, values)})
+    end
+  end
+
+  defp forbidden_condition(spec, conditions, values) do
+    {dependency, _mode, _accepted} = hd(conditions)
+    {dependency, dependency_text(spec, dependency, values)}
+  end
+
+  defp conditions_hold?(spec, conditions, values) do
+    Enum.all?(conditions, fn {dependency, mode, accepted} ->
+      case {mode, dependency_text(spec, dependency, values)} do
+        {:in, text} -> text in accepted
+        {:not_in, text} -> text not in accepted
+      end
+    end)
+  end
+
+  # The formatted value of the field a condition depends on; `nil` when that field
+  # is itself invalid (its own error is already reported).
+  defp dependency_text(spec, dependency, values) do
     with %FieldSpec{} = dep_spec <- Enum.find(spec.fields, &(&1.name == dependency)),
          {:ok, text} <- Field.format(dep_spec, fetch(values, dep_spec), required: false) do
-      text in accepted
+      text
     else
-      _ -> false
+      _ -> nil
     end
   end
 

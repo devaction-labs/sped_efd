@@ -28,12 +28,15 @@ defmodule SpedEfd.File do
         ],
         assessments: [                   # E100
           %{dt_ini: ..., dt_fin: ...,
-            icms: %{...}}                # E110, required under each E100
+            icms: %{...,                 # E110, required under each E100
+              adjustments: [%{...}],     # E111, optional, under the E110
+              obligations: [%{...}]}}    # E116, required when there is an amount to pay
         ],
         st_assessments: [                # E200 (ICMS-ST), one per UF where ST applies
           %{uf: ..., dt_ini: ..., dt_fin: ...,
             icms_st: %{...,              # E210, required under each E200
-              adjustments: [%{...}]}}    # E220, optional, under the E210
+              adjustments: [%{...}],     # E220, optional, under the E210
+              obligations: [%{...}]}}    # E250, required when there is an amount to pay
         ],
         difal_assessments: [             # E300 (FCP and DIFAL, EC 87/15), one per UF
           %{uf: ..., dt_ini: ..., dt_fin: ...,
@@ -100,25 +103,39 @@ defmodule SpedEfd.File do
   check the interstate condition of the Guia (it depends on `COD_MUN_ORIG` and
   `COD_MUN_DEST`). Lines come out as `D100`, `D101`, `D190`.
 
-  ## E200 and E300 groups
+  ## NFC-e (C100 with `COD_MOD` 65)
 
-  Bloco E carries the `E100` group, then the `E200` group, then the `E300`
-  group, each in the order of its list. `E210` and `E310` are required under their
-  parent (`:icms_st`, `:difal`); the keys `:adjustments` (`E220`) and
-  `:obligations` (`E316`) live inside those maps, mirroring how `E110` sits in
-  `E100`. `E230`, `E240`, `E250`, `E311`, `E312` and `E313` are not covered.
+  Guia, `C100` exception 9 and field 04: for an NFC-e only `C100` and `C190` are
+  presented, `COD_PART` is not required (and not allowed) and `VL_BC_ICMS_ST`,
+  `VL_ICMS_ST`, `VL_IPI`, `VL_PIS`, `VL_COFINS`, `VL_PIS_ST` and `VL_COFINS_ST` are
+  not informed. The layout encodes that as `forbidden_when`; a value in any of
+  them (zero included) is `{:not_allowed_when, {:cod_mod, "65"}}`. `C170` is not
+  rejected: the Guia says "via de regra" only `C100` and `C190`.
+
+  ## Bloco E groups
+
+  Bloco E carries, in this order, the `E100` group (`E100`, `E110`, `E111`...,
+  `E116`...), the `E200` group (`E200`, `E210`, `E220`..., `E250`...) and the `E300`
+  group (`E300`, `E310`, `E316`...), each in the order of its list. `E110`, `E210` and
+  `E310` are required under their parent (`:icms`, `:icms_st`, `:difal`); the keys
+  `:adjustments` (`E111` under `E110`, `E220` under `E210`) and `:obligations` (`E116`
+  under `E110`, `E250` under `E210`, `E316` under `E310`) live inside those maps.
+  `E112`, `E113`, `E230`, `E240`, `E311`, `E312` and `E313` are not covered.
 
   Rules encoded: the dates of `E200` and `E300` must lie inside the period of
   `0000` (`{:outside_period, %{from:, to:}}`) and `DT_INI` may not be after
-  `DT_FIN` (`:before_dt_ini`); an `E310` whose `VL_RECOL_DIFAL + DEB_ESP_DIFAL +
-  VL_RECOL_FCP + DEB_ESP_FCP` is greater than zero requires at least one `E316`
-  (`{:required_child, "E316"}`).
+  `DT_FIN` (`:before_dt_ini`); an `E110` whose `VL_ICMS_RECOLHER + DEB_ESP` is
+  greater than zero requires at least one `E116`, an `E210` whose
+  `VL_ICMS_RECOL_ST + DEB_ESP_ST` is greater than zero at least one `E250`, and an
+  `E310` whose `VL_RECOL_DIFAL + DEB_ESP_DIFAL + VL_RECOL_FCP + DEB_ESP_FCP` is
+  greater than zero at least one `E316` (`{:required_child, "E116"}` and so on).
 
   Not encoded: that the periods of a UF are contiguous and do not overlap; that the
   `E200`/`E300` is present when the documents call for it; that the `VL_OR` of the
-  `E316` add up to the `E310` amounts; every arithmetic or origin rule of `E210`
+  `E116`/`E250`/`E316` add up to the `E110`/`E210`/`E310` amounts; that the `E111`/`E220`
+  codes agree with the totals of their parent; every arithmetic or origin rule of `E210`
   and `E310` (balances, totals from `C190`, `C101`/`D101`, `E220`); the `UF`
-  table; the pairing of `NUM_PROC` with `IND_PROC` and `PROC` in `E316`. The
+  table; the pairing of `NUM_PROC` with `IND_PROC` and `PROC` in `E116`, `E250` and `E316`; `MES_REF` not after `DT_INI`. The
   caller supplies the totals and they are not cross-checked.
 
   ## Bloco H (inventory)
@@ -796,9 +813,20 @@ defmodule SpedEfd.File do
 
   defp e100(cv, errors, assessment, path) when is_map(assessment) do
     {icms, assessment} = Map.pop(assessment, :icms)
+    {adjustments, icms} = pop_if_map(icms, :adjustments)
+    {obligations, icms} = pop_if_map(icms, :obligations)
+
     {parent, errors} = emit(cv, {[], errors}, "E100", assessment, path)
-    {child, errors} = emit(cv, {[], errors}, "E110", icms || :missing, path ++ [:icms])
-    {parent ++ child, errors}
+    {e110, errors} = emit(cv, {[], errors}, "E110", icms || :missing, path ++ [:icms])
+    errors = obligation_rules(cv, errors, "E110", icms, obligations, path ++ [:icms])
+
+    {e111, errors} =
+      many_at(cv, errors, "E111", adjustments || [], path ++ [:icms, :adjustments])
+
+    {e116, errors} =
+      many_at(cv, errors, "E116", obligations || [], path ++ [:icms, :obligations])
+
+    {parent ++ e110 ++ e111 ++ e116, errors}
   end
 
   defp e100(cv, errors, assessment, path), do: emit(cv, {[], errors}, "E100", assessment, path)
@@ -824,15 +852,20 @@ defmodule SpedEfd.File do
   defp e200(cv, errors, st, path, header) when is_map(st) do
     {icms_st, st} = Map.pop(st, :icms_st)
     {adjustments, icms_st} = pop_if_map(icms_st, :adjustments)
+    {obligations, icms_st} = pop_if_map(icms_st, :obligations)
 
     {parent, errors} = emit(cv, {[], errors}, "E200", st, path)
     errors = period_errors(cv, errors, "E200", st, header, path)
     {e210, errors} = emit(cv, {[], errors}, "E210", icms_st || :missing, path ++ [:icms_st])
+    errors = obligation_rules(cv, errors, "E210", icms_st, obligations, path ++ [:icms_st])
 
     {e220, errors} =
       many_at(cv, errors, "E220", adjustments || [], path ++ [:icms_st, :adjustments])
 
-    {parent ++ e210 ++ e220, errors}
+    {e250, errors} =
+      many_at(cv, errors, "E250", obligations || [], path ++ [:icms_st, :obligations])
+
+    {parent ++ e210 ++ e220 ++ e250, errors}
   end
 
   defp e200(cv, errors, st, path, _header), do: emit(cv, {[], errors}, "E200", st, path)
@@ -846,7 +879,7 @@ defmodule SpedEfd.File do
     {parent, errors} = emit(cv, {[], errors}, "E300", difal_assessment, path)
     errors = period_errors(cv, errors, "E300", difal_assessment, header, path)
     {e310, errors} = emit(cv, {[], errors}, "E310", difal || :missing, path ++ [:difal])
-    errors = obligation_rules(cv, errors, difal, obligations, path ++ [:difal])
+    errors = obligation_rules(cv, errors, "E310", difal, obligations, path ++ [:difal])
 
     {e316, errors} =
       many_at(cv, errors, "E316", obligations || [], path ++ [:difal, :obligations])
@@ -868,15 +901,27 @@ defmodule SpedEfd.File do
 
   defp pop_if_map(other, _key), do: {nil, other}
 
-  # The Guia: the E316 amounts add up to VL_RECOL_DIFAL + DEB_ESP_DIFAL +
-  # VL_RECOL_FCP + DEB_ESP_FCP, so an amount due needs at least one E316. The sum
-  # itself is not compared, only whether there is something to pay.
-  @amount_due_fields ~w(vl_recol_difal deb_esp_difal vl_recol_fcp deb_esp_fcp)a
+  # The Guia: the obligations (E116, E250, E316) add up to the amounts to pay of
+  # their parent, so an amount to pay needs at least one of them. The sum itself
+  # is not compared, only whether there is something to pay.
+  @amount_due_fields %{
+    "E110" => {"E116", ~w(vl_icms_recolher deb_esp)a},
+    "E210" => {"E250", ~w(vl_icms_recol_st deb_esp_st)a},
+    "E310" => {"E316", ~w(vl_recol_difal deb_esp_difal vl_recol_fcp deb_esp_fcp)a}
+  }
 
-  defp obligation_rules(cv, errors, difal, obligations, path) when is_map(difal) do
-    if amount_due?(cv, difal) and obligations in [nil, []] do
+  defp obligation_rules(cv, errors, parent_code, parent, obligations, path)
+       when is_map(parent) do
+    {child_code, fields} = Map.fetch!(@amount_due_fields, parent_code)
+
+    if amount_due?(cv, parent_code, fields, parent) and obligations in [nil, []] do
       [
-        %{register: "E310", field: :obligations, reason: {:required_child, "E316"}, path: path}
+        %{
+          register: parent_code,
+          field: :obligations,
+          reason: {:required_child, child_code},
+          path: path
+        }
         | errors
       ]
     else
@@ -884,16 +929,16 @@ defmodule SpedEfd.File do
     end
   end
 
-  defp obligation_rules(_cv, errors, _difal, _obligations, _path), do: errors
+  defp obligation_rules(_cv, errors, _parent_code, _parent, _obligations, _path), do: errors
 
-  defp amount_due?(cv, difal) do
-    specs = Layout.fields(cv, "E310")
+  defp amount_due?(cv, code, fields, values) do
+    specs = Layout.fields(cv, code)
 
-    @amount_due_fields
+    fields
     |> Enum.map(fn name ->
       spec = Enum.find(specs, &(&1.name == name))
 
-      case Field.format(spec, Register.fetch(difal, spec), required: false) do
+      case Field.format(spec, Register.fetch(values, spec), required: false) do
         {:ok, ""} -> Decimal.new(0)
         {:ok, text} -> text |> String.replace(",", ".") |> Decimal.new()
         {:error, _} -> Decimal.new(0)

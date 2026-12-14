@@ -24,12 +24,12 @@ defmodule SpedEfd.FileTest do
 
     test "Bloco 9 counts and 9999 total" do
       assert {:ok, lines} = SpedEfd.File.lines(GoldenDocument.build())
-      assert length(lines) == 94
-      assert List.last(lines) == "|9999|94|"
-      assert "|9990|49|" in lines
+      assert length(lines) == 100
+      assert List.last(lines) == "|9999|100|"
+      assert "|9990|52|" in lines
 
       block_9 = Enum.filter(lines, &String.starts_with?(&1, "|9"))
-      assert length(block_9) == 49
+      assert length(block_9) == 52
 
       totals =
         for "|9900|" <> rest <- lines, into: %{} do
@@ -37,14 +37,14 @@ defmodule SpedEfd.FileTest do
           {code, String.to_integer(count)}
         end
 
-      assert map_size(totals) == 46
-      assert totals["9900"] == 46
+      assert map_size(totals) == 49
+      assert totals["9900"] == 49
       assert totals["9001"] == 1 and totals["9990"] == 1 and totals["9999"] == 1
       assert totals["C100"] == 2 and totals["C170"] == 1 and totals["C190"] == 2
       assert totals["C101"] == 1
       assert totals["D100"] == 1 and totals["D101"] == 1 and totals["D190"] == 1
 
-      for code <- ~w(E200 E210 E220 E300 E310 E316 H005) do
+      for code <- ~w(E111 E116 E200 E210 E220 E250 E300 E310 E316 H005) do
         assert totals[code] == 1
       end
 
@@ -60,7 +60,7 @@ defmodule SpedEfd.FileTest do
       assert "|0990|8|" in lines
       assert "|C990|8|" in lines
       assert "|D990|5|" in lines
-      assert "|E990|10|" in lines
+      assert "|E990|13|" in lines
       assert "|H990|5|" in lines
       assert "|1990|3|" in lines
       assert "|B990|2|" in lines
@@ -85,12 +85,72 @@ defmodule SpedEfd.FileTest do
       assert "|D001|0|" in lines
 
       es = lines |> codes() |> Enum.filter(&String.starts_with?(&1, "E"))
-      assert es == ~w(E001 E100 E110 E200 E210 E220 E300 E310 E316 E990)
+      assert es == ~w(E001 E100 E110 E111 E116 E200 E210 E220 E250 E300 E310 E316 E990)
       assert "|E001|0|" in lines
 
       hs = lines |> codes() |> Enum.filter(&String.starts_with?(&1, "H"))
       assert hs == ~w(H001 H005 H010 H010 H990)
       assert "|H001|0|" in lines
+    end
+  end
+
+  describe "NFC-e (C100 with COD_MOD 65)" do
+    defp nfce_document do
+      document = GoldenDocument.build()
+      [first, _second] = document.documents
+      [analytic] = first.analytics
+
+      nfce =
+        first
+        |> Map.drop([
+          :cod_part,
+          :items,
+          :vl_bc_icms_st,
+          :vl_icms_st,
+          :vl_ipi,
+          :vl_pis,
+          :vl_cofins
+        ])
+        |> Map.drop([:vl_pis_st, :vl_cofins_st])
+        |> Map.merge(%{
+          cod_mod: "65",
+          num_doc: 77,
+          chv_nfe: "35260111222333000181650010000000771000000771",
+          analytics: [analytic]
+        })
+
+      {nfce, %{document | documents: [nfce]}}
+    end
+
+    test "a C100 with C190 only passes, without COD_PART" do
+      {_nfce, document} = nfce_document()
+      assert {:ok, lines} = SpedEfd.File.lines(document)
+
+      assert lines |> codes() |> Enum.filter(&String.starts_with?(&1, "C")) ==
+               ~w(C001 C100 C190 C990)
+
+      assert Enum.any?(lines, &String.starts_with?(&1, "|C100|1|0||65|00|1|77|"))
+    end
+
+    test "a COD_PART on the NFC-e is an error with its place" do
+      {nfce, document} = nfce_document()
+
+      assert {:error,
+              [
+                %{
+                  register: "C100",
+                  field: :cod_part,
+                  reason: {:not_allowed_when, {:cod_mod, "65"}},
+                  path: [:documents, 0]
+                }
+              ]} = SpedEfd.build(%{document | documents: [Map.put(nfce, :cod_part, "CLI001")]})
+    end
+
+    test "the same document as a NF-e (55) still needs its COD_PART" do
+      {nfce, document} = nfce_document()
+
+      assert {:error, [%{register: "C100", field: :cod_part, reason: :required}]} =
+               SpedEfd.build(%{document | documents: [%{nfce | cod_mod: "55"}]})
     end
   end
 
@@ -575,13 +635,14 @@ defmodule SpedEfd.FileTest do
       assert {:ok, lines} = SpedEfd.File.lines(document)
 
       assert e_codes(lines) ==
-               ~w(E001 E100 E110 E200 E210 E220 E200 E210 E220 E300 E310 E316 E300 E310 E316 E990)
+               ~w(E001 E100 E110 E111 E116 E200 E210 E220 E250 E200 E210 E220 E250 E300 E310 E316 E300 E310 E316 E990)
 
-      assert "|E990|16|" in lines
+      assert "|E990|20|" in lines
       assert "|E200|MG|01012026|31012026|" in lines
       assert "|9900|E200|2|" in lines
       assert "|9900|E316|2|" in lines
-      assert List.last(lines) == "|9999|100|"
+      assert "|9900|E250|2|" in lines
+      assert List.last(lines) == "|9999|107|"
     end
 
     test "only the new groups still open block E with IND_MOV 0" do
@@ -592,7 +653,7 @@ defmodule SpedEfd.FileTest do
 
       document = Map.drop(GoldenDocument.build(), [:assessments, :difal_assessments])
       assert {:ok, lines} = SpedEfd.File.lines(document)
-      assert e_codes(lines) == ~w(E001 E200 E210 E220 E990)
+      assert e_codes(lines) == ~w(E001 E200 E210 E220 E250 E990)
     end
 
     test "none of them: block E is empty with IND_MOV 1" do
@@ -608,7 +669,7 @@ defmodule SpedEfd.FileTest do
       [st] = document.st_assessments
       st = %{st | icms_st: Map.delete(st.icms_st, :adjustments)}
       assert {:ok, lines} = SpedEfd.File.lines(%{document | st_assessments: [st]})
-      assert e_codes(lines) == ~w(E001 E100 E110 E200 E210 E300 E310 E316 E990)
+      assert e_codes(lines) == ~w(E001 E100 E110 E111 E116 E200 E210 E250 E300 E310 E316 E990)
     end
 
     test "E210 and E310 are required under their parent" do
@@ -698,7 +759,196 @@ defmodule SpedEfd.FileTest do
       assert {:ok, lines} =
                SpedEfd.File.lines(%{document | difal_assessments: [%{difal | difal: zeroed}]})
 
-      assert e_codes(lines) == ~w(E001 E100 E110 E200 E210 E220 E300 E310 E990)
+      assert e_codes(lines) == ~w(E001 E100 E110 E111 E116 E200 E210 E220 E250 E300 E310 E990)
+    end
+
+    test "E111 and E116 follow E110, E250 follows E220, in the order of the Guia hierarchy" do
+      assert {:ok, lines} = SpedEfd.File.lines(GoldenDocument.build())
+
+      assert e_codes(lines) ==
+               ~w(E001 E100 E110 E111 E116 E200 E210 E220 E250 E300 E310 E316 E990)
+
+      assert "|E111|SP000001|Outros debitos|10,00|" in lines
+      assert "|E116|000|274,00|10022026|046-2|||||012026|" in lines
+      assert "|E250|001|120,00|10022026|100050|||||012026|" in lines
+    end
+
+    test "E111 is optional and takes many lines, E116 and E250 take many too" do
+      document = GoldenDocument.build()
+      [assessment] = document.assessments
+      [st] = document.st_assessments
+      [e111] = assessment.icms.adjustments
+      [e116] = assessment.icms.obligations
+      [e250] = st.icms_st.obligations
+
+      icms =
+        assessment.icms
+        |> Map.delete(:adjustments)
+        |> Map.put(:obligations, [
+          %{e116 | vl_or: Decimal.new("100.00")},
+          %{e116 | vl_or: Decimal.new("174.00")}
+        ])
+
+      assert {:ok, lines} =
+               SpedEfd.File.lines(%{document | assessments: [%{assessment | icms: icms}]})
+
+      assert e_codes(lines) |> Enum.take(5) == ~w(E001 E100 E110 E116 E116)
+
+      icms = Map.put(assessment.icms, :adjustments, [e111, %{e111 | cod_aj_apur: "SP000002"}])
+      st_icms = Map.put(st.icms_st, :obligations, [e250, %{e250 | cod_or: "002"}])
+
+      assert {:ok, lines} =
+               SpedEfd.File.lines(%{
+                 document
+                 | assessments: [%{assessment | icms: icms}],
+                   st_assessments: [%{st | icms_st: st_icms}]
+               })
+
+      assert e_codes(lines) ==
+               ~w(E001 E100 E110 E111 E111 E116 E200 E210 E220 E250 E250 E300 E310 E316 E990)
+    end
+
+    test "an amount to pay on E110 requires an E116" do
+      document = GoldenDocument.build()
+      [assessment] = document.assessments
+
+      for obligations <- [[], nil] do
+        icms = Map.put(assessment.icms, :obligations, obligations)
+
+        assert {:error,
+                [
+                  %{
+                    register: "E110",
+                    field: :obligations,
+                    reason: {:required_child, "E116"},
+                    path: [:assessments, 0, :icms]
+                  }
+                ]} = SpedEfd.build(%{document | assessments: [%{assessment | icms: icms}]})
+      end
+
+      # DEB_ESP alone is an amount to pay too
+      icms =
+        Map.merge(assessment.icms, %{
+          vl_icms_recolher: 0,
+          deb_esp: Decimal.new("1.00"),
+          obligations: nil
+        })
+
+      assert {:error, [%{reason: {:required_child, "E116"}}]} =
+               SpedEfd.build(%{document | assessments: [%{assessment | icms: icms}]})
+    end
+
+    test "nothing to pay: E116 is optional" do
+      document = GoldenDocument.build()
+      [assessment] = document.assessments
+
+      icms =
+        Map.merge(assessment.icms, %{
+          vl_icms_recolher: 0,
+          vl_sld_apurado: 0,
+          vl_tot_debitos: 0,
+          obligations: nil
+        })
+
+      assert {:ok, lines} =
+               SpedEfd.File.lines(%{document | assessments: [%{assessment | icms: icms}]})
+
+      assert e_codes(lines) |> Enum.take(4) == ~w(E001 E100 E110 E111)
+    end
+
+    test "an amount to pay on E210 requires an E250" do
+      document = GoldenDocument.build()
+      [st] = document.st_assessments
+
+      for obligations <- [[], nil] do
+        icms_st = Map.put(st.icms_st, :obligations, obligations)
+
+        assert {:error,
+                [
+                  %{
+                    register: "E210",
+                    field: :obligations,
+                    reason: {:required_child, "E250"},
+                    path: [:st_assessments, 0, :icms_st]
+                  }
+                ]} = SpedEfd.build(%{document | st_assessments: [%{st | icms_st: icms_st}]})
+      end
+
+      icms_st =
+        Map.merge(st.icms_st, %{
+          vl_icms_recol_st: 0,
+          deb_esp_st: Decimal.new("1.00"),
+          obligations: nil
+        })
+
+      assert {:error, [%{reason: {:required_child, "E250"}}]} =
+               SpedEfd.build(%{document | st_assessments: [%{st | icms_st: icms_st}]})
+
+      icms_st = Map.merge(st.icms_st, %{vl_icms_recol_st: 0, obligations: nil})
+
+      assert {:ok, _lines} =
+               SpedEfd.File.lines(%{document | st_assessments: [%{st | icms_st: icms_st}]})
+    end
+
+    test "errors of E111, E116 and E250 carry their place" do
+      document = GoldenDocument.build()
+      [assessment] = document.assessments
+      [st] = document.st_assessments
+      [e111] = assessment.icms.adjustments
+      [e116] = assessment.icms.obligations
+      [e250] = st.icms_st.obligations
+
+      icms = %{
+        assessment.icms
+        | adjustments: [%{e111 | cod_aj_apur: "SP1"}],
+          obligations: [Map.delete(e116, :cod_rec)]
+      }
+
+      st_icms = %{st.icms_st | obligations: [Map.delete(e250, :mes_ref)]}
+
+      assert {:error, errors} =
+               SpedEfd.build(%{
+                 document
+                 | assessments: [%{assessment | icms: icms}],
+                   st_assessments: [%{st | icms_st: st_icms}]
+               })
+
+      assert %{
+               register: "E111",
+               field: :cod_aj_apur,
+               reason: {:wrong_length, 8},
+               path: [:assessments, 0, :icms, :adjustments, 0]
+             } in errors
+
+      assert %{
+               register: "E116",
+               field: :cod_rec,
+               reason: :required,
+               path: [:assessments, 0, :icms, :obligations, 0]
+             } in errors
+
+      assert %{
+               register: "E250",
+               field: :mes_ref,
+               reason: :required,
+               path: [:st_assessments, 0, :icms_st, :obligations, 0]
+             } in errors
+    end
+
+    test "E111, E116 and E250 must be lists" do
+      document = GoldenDocument.build()
+      [assessment] = document.assessments
+      [st] = document.st_assessments
+
+      icms = %{assessment.icms | adjustments: %{}}
+
+      assert {:error, [%{register: "E111", reason: :invalid_list}]} =
+               SpedEfd.build(%{document | assessments: [%{assessment | icms: icms}]})
+
+      st_icms = %{st.icms_st | obligations: "x"}
+
+      assert {:error, [%{register: "E250", reason: :invalid_list}]} =
+               SpedEfd.build(%{document | st_assessments: [%{st | icms_st: st_icms}]})
     end
 
     test "the periods must lie inside the period of 0000" do

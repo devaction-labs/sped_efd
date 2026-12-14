@@ -48,7 +48,7 @@ defmodule SpedEfd.LayoutTest do
 
   test "covers the phase 1 registers" do
     expected =
-      ~w(0000 0001 0005 0100 0150 0190 0200 0990 C001 C100 C101 C170 C190 C990 D100 D101 D190 E001 E100 E110 E200 E210 E220 E300 E310 E316 E990 H005 H010 H020 H030 1001 1010 1990
+      ~w(0000 0001 0005 0100 0150 0190 0200 0990 C001 C100 C101 C170 C190 C990 D100 D101 D190 E001 E100 E110 E111 E116 E200 E210 E220 E250 E300 E310 E316 E990 H005 H010 H020 H030 1001 1010 1990
          9001 9900 9990 9999 B001 B990 D001 D990 G001 G990 H001 H990 K001 K990)
 
     assert Layout.codes("020") == Enum.sort(expected)
@@ -60,6 +60,9 @@ defmodule SpedEfd.LayoutTest do
     assert Layout.hierarchy("020", "C101") == {3, "C100"}
     assert Layout.hierarchy("020", "C170") == {3, "C100"}
     assert Layout.hierarchy("020", "E110") == {3, "E100"}
+    assert Layout.hierarchy("020", "E111") == {4, "E110"}
+    assert Layout.hierarchy("020", "E116") == {4, "E110"}
+    assert Layout.hierarchy("020", "E250") == {4, "E210"}
     assert Layout.hierarchy("020", "E200") == {2, "E001"}
     assert Layout.hierarchy("020", "E210") == {3, "E200"}
     assert Layout.hierarchy("020", "E220") == {4, "E210"}

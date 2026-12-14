@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1.1 - 2026-12-14
+
+### Fixed
+
+- `C100` of an NFC-e (`COD_MOD` 65) no longer requires `COD_PART` for `COD_SIT` 00 and 01. Guia Prático 3.1.8 and 3.2.4
+  (`C100` field 04 and exception 9, identical in both): for an NFC-e `COD_PART` is not filled, and neither are
+  `VL_BC_ICMS_ST`, `VL_ICMS_ST`, `VL_IPI`, `VL_PIS`, `VL_COFINS`, `VL_PIS_ST` and `VL_COFINS_ST`. They are now rejected
+  when present (`{:not_allowed_when, {:cod_mod, "65"}}`, a zero counts as filled). `C170` is not rejected (the Guia says
+  only "via de regra" `C100` and `C190`).
+
+### Added
+
+- Layout files: `required_when` may be a list of conditions that must all hold, and a condition may be `not_values`
+  (the existing `{"field", "values"}` entries work unchanged); new `forbidden_when`. `SpedEfd.Layout.FieldSpec`
+  carries both as lists of `{field, :in | :not_in, values}`.
+- `E111` (ajuste/benefício/incentivo da apuração do ICMS próprio, optional list `:adjustments` inside the `E110` map),
+  `E116` (obrigações do ICMS recolhido ou a recolher, list `:obligations` inside the `E110` map) and `E250` (the same
+  for ICMS-ST, list `:obligations` inside the `E210` map) in layouts 018/019 (Guia 3.1.8) and 020 (Guia 3.2.4).
+  `E111` has 3 fields (`IND_BENEFICIO` is 2027 and left out), `E116` and `E250` 9 fields each; identical in both Guias.
+  `E116` is required when `VL_ICMS_RECOLHER + DEB_ESP` of the `E110` is greater than zero, `E250` when
+  `VL_ICMS_RECOL_ST + DEB_ESP_ST` of the `E210` is greater than zero (`{:required_child, "E116" | "E250"}`).
+  Order in Bloco E: `E100`, `E110`, `E111`..., `E116`..., `E200`, `E210`, `E220`..., `E250`..., `E300`, `E310`, `E316`...
+  The sums of the `VL_OR` are not compared with the parent. `E112` and `E113` are not covered.
+- Golden fixture extended with an `E111`, an `E116` and an `E250`.
+
 ## 0.1.0 - 2026-12-14
 
 First release.

@@ -6,7 +6,7 @@
   "version": "3.2.4",
   "updated": "2026-07-30"
  },
- "provenance": "Derived from the 018 file after diffing every phase 1 register between Guia Pratico 3.1.8 and 3.2.4 (fields, order, type, size, decimals, mandatory flags): the only change is the type of CNPJ (0000, 0100, 0150) and CHV_NFE (C100) from N to C from the 2026 layout on (alphanumeric CNPJ), applied here. COD_SIT 09 and 10 and C100 exception 12 apply from 2027 and are not part of this layout. The layout version number (1.x) of 020 is not stated in the sources and is left null. D100, D101 and D190 added from the Guia 3.2.4 tables; against 3.1.8 the only differences are the type of CHV_CTE and CHV_CTE_REF (D100), N to C, and the text of D100 COD_MUN_DEST (9999998 not allowed from 2027, a rule the library does not check); D190 is identical. E200, E210, E220, E300, E310 and E316 added from the Guia 3.2.4 tables; against 3.1.8 the structure is identical for these six registers (only text changes: COD_SIT 10 in the validation prose). E220 IND_BENEFICIO (field 05) belongs to the 2027 layout (Guia 3.2.4, subsection 16) and is therefore NOT in this layout. E230, E240, E250, E311, E312 and E313 are not covered. H005, H010, H020 and H030 added from the Guia 3.2.4 tables; the Bloco H text and tables are identical to the Guia 3.1.8 (nothing of Bloco H is marked 2027). H020 is 1:1 under H010 as in the register text (the summary table of the Guia says 1:N). C101 (DIFAL/FCP of an NF-e sold to a non-taxpayer in another UF, 1:1 under C100) added from the Guia 3.2.4 table; names and order cross-checked with nfephp-org/sped-efd.",
+ "provenance": "Derived from the 018 file after diffing every phase 1 register between Guia Pratico 3.1.8 and 3.2.4 (fields, order, type, size, decimals, mandatory flags): the only change is the type of CNPJ (0000, 0100, 0150) and CHV_NFE (C100) from N to C from the 2026 layout on (alphanumeric CNPJ), applied here. COD_SIT 09 and 10 and C100 exception 12 apply from 2027 and are not part of this layout. The layout version number (1.x) of 020 is not stated in the sources and is left null. D100, D101 and D190 added from the Guia 3.2.4 tables; against 3.1.8 the only differences are the type of CHV_CTE and CHV_CTE_REF (D100), N to C, and the text of D100 COD_MUN_DEST (9999998 not allowed from 2027, a rule the library does not check); D190 is identical. E200, E210, E220, E300, E310 and E316 added from the Guia 3.2.4 tables; against 3.1.8 the structure is identical for these six registers (only text changes: COD_SIT 10 in the validation prose). E220 IND_BENEFICIO (field 05) belongs to the 2027 layout (Guia 3.2.4, subsection 16) and is therefore NOT in this layout. E230, E240, E311, E312 and E313 are not covered. H005, H010, H020 and H030 added from the Guia 3.2.4 tables; the Bloco H text and tables are identical to the Guia 3.1.8 (nothing of Bloco H is marked 2027). H020 is 1:1 under H010 as in the register text (the summary table of the Guia says 1:N). C101 (DIFAL/FCP of an NF-e sold to a non-taxpayer in another UF, 1:1 under C100) added from the Guia 3.2.4 table; names and order cross-checked with nfephp-org/sped-efd. E111, E116 and E250 added from the Guia 3.2.4 tables; E111 has COD_AJ_APUR, DESCR_COMPL_AJ and VL_AJ_APUR (IND_BENEFICIO, field 05, belongs to the 2027 layout, Guia 3.2.4 subsection 16, and is NOT in this layout); E116 and E250 have the nine fields of E316 (REG, COD_OR, VL_OR, DT_VCTO, COD_REC, NUM_PROC, IND_PROC, PROC, TXT_COMPL, MES_REF); the tables are identical in 3.1.8 and 3.2.4. C100 exception 9 (NFC-e, COD_MOD 65): COD_PART no longer required for 65 and COD_PART, VL_BC_ICMS_ST, VL_ICMS_ST, VL_IPI, VL_PIS, VL_COFINS, VL_PIS_ST and VL_COFINS_ST are forbidden for 65 (required_when as a list of conditions, forbidden_when).",
  "block_order": [
   "0",
   "B",
@@ -679,14 +679,28 @@
      "decimals": null,
      "fixed": false,
      "required": false,
-     "required_when": {
-      "field": "cod_sit",
+     "required_when": [
+      {
+       "field": "cod_sit",
+       "values": [
+        "00",
+        "01",
+        "06",
+        "07",
+        "08"
+       ]
+      },
+      {
+       "field": "cod_mod",
+       "not_values": [
+        "65"
+       ]
+      }
+     ],
+     "forbidden_when": {
+      "field": "cod_mod",
       "values": [
-       "00",
-       "01",
-       "06",
-       "07",
-       "08"
+       "65"
       ]
      }
     },
@@ -871,7 +885,13 @@
      "size": null,
      "decimals": 2,
      "fixed": false,
-     "required": false
+     "required": false,
+     "forbidden_when": {
+      "field": "cod_mod",
+      "values": [
+       "65"
+      ]
+     }
     },
     {
      "name": "vl_icms_st",
@@ -879,7 +899,13 @@
      "size": null,
      "decimals": 2,
      "fixed": false,
-     "required": false
+     "required": false,
+     "forbidden_when": {
+      "field": "cod_mod",
+      "values": [
+       "65"
+      ]
+     }
     },
     {
      "name": "vl_ipi",
@@ -887,7 +913,13 @@
      "size": null,
      "decimals": 2,
      "fixed": false,
-     "required": false
+     "required": false,
+     "forbidden_when": {
+      "field": "cod_mod",
+      "values": [
+       "65"
+      ]
+     }
     },
     {
      "name": "vl_pis",
@@ -895,7 +927,13 @@
      "size": null,
      "decimals": 2,
      "fixed": false,
-     "required": false
+     "required": false,
+     "forbidden_when": {
+      "field": "cod_mod",
+      "values": [
+       "65"
+      ]
+     }
     },
     {
      "name": "vl_cofins",
@@ -903,7 +941,13 @@
      "size": null,
      "decimals": 2,
      "fixed": false,
-     "required": false
+     "required": false,
+     "forbidden_when": {
+      "field": "cod_mod",
+      "values": [
+       "65"
+      ]
+     }
     },
     {
      "name": "vl_pis_st",
@@ -911,7 +955,13 @@
      "size": null,
      "decimals": 2,
      "fixed": false,
-     "required": false
+     "required": false,
+     "forbidden_when": {
+      "field": "cod_mod",
+      "values": [
+       "65"
+      ]
+     }
     },
     {
      "name": "vl_cofins_st",
@@ -919,7 +969,13 @@
      "size": null,
      "decimals": 2,
      "fixed": false,
-     "required": false
+     "required": false,
+     "forbidden_when": {
+      "field": "cod_mod",
+      "values": [
+       "65"
+      ]
+     }
     }
    ]
   },
@@ -1928,6 +1984,118 @@
     }
    ]
   },
+  "E111": {
+   "block": "E",
+   "level": 4,
+   "parent": "E110",
+   "occurrence": "1:N",
+   "fields": [
+    {
+     "name": "cod_aj_apur",
+     "type": "string",
+     "size": 8,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "descr_compl_aj",
+     "type": "string",
+     "size": null,
+     "decimals": null,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "vl_aj_apur",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    }
+   ]
+  },
+  "E116": {
+   "block": "E",
+   "level": 4,
+   "parent": "E110",
+   "occurrence": "1:N",
+   "fields": [
+    {
+     "name": "cod_or",
+     "type": "string",
+     "size": 3,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "vl_or",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "dt_vcto",
+     "type": "date",
+     "size": 8,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "cod_rec",
+     "type": "string",
+     "size": null,
+     "decimals": null,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "num_proc",
+     "type": "string",
+     "size": 60,
+     "decimals": null,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "ind_proc",
+     "type": "string",
+     "size": 1,
+     "decimals": null,
+     "fixed": true,
+     "required": false
+    },
+    {
+     "name": "proc",
+     "type": "string",
+     "size": null,
+     "decimals": null,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "txt_compl",
+     "type": "string",
+     "size": null,
+     "decimals": null,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "mes_ref",
+     "type": "integer",
+     "size": 6,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    }
+   ]
+  },
   "E200": {
    "block": "E",
    "level": 2,
@@ -2108,6 +2276,86 @@
      "size": null,
      "decimals": 2,
      "fixed": false,
+     "required": true
+    }
+   ]
+  },
+  "E250": {
+   "block": "E",
+   "level": 4,
+   "parent": "E210",
+   "occurrence": "1:N",
+   "fields": [
+    {
+     "name": "cod_or",
+     "type": "string",
+     "size": 3,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "vl_or",
+     "type": "decimal",
+     "size": null,
+     "decimals": 2,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "dt_vcto",
+     "type": "date",
+     "size": 8,
+     "decimals": null,
+     "fixed": true,
+     "required": true
+    },
+    {
+     "name": "cod_rec",
+     "type": "string",
+     "size": null,
+     "decimals": null,
+     "fixed": false,
+     "required": true
+    },
+    {
+     "name": "num_proc",
+     "type": "string",
+     "size": 60,
+     "decimals": null,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "ind_proc",
+     "type": "string",
+     "size": 1,
+     "decimals": null,
+     "fixed": true,
+     "required": false
+    },
+    {
+     "name": "proc",
+     "type": "string",
+     "size": null,
+     "decimals": null,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "txt_compl",
+     "type": "string",
+     "size": null,
+     "decimals": null,
+     "fixed": false,
+     "required": false
+    },
+    {
+     "name": "mes_ref",
+     "type": "integer",
+     "size": 6,
+     "decimals": null,
+     "fixed": true,
      "required": true
     }
    ]
